@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
-import { ArrowLeftRight, ArrowRight, BarChart3, Bell, ChevronRight, CircleUserRound, CreditCard, Download, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, BarChart3, Bell, ChevronRight, CreditCard, Download, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AccountModal } from "@/components/accounts/account-modal";
 import { AccountsWorkspace } from "@/components/accounts/accounts-workspace";
@@ -28,10 +28,10 @@ const nav = [
 ];
 const mobileNav = [
   { id: "overview", label: "Dashboard", icon: Home },
+  { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
   { id: "accounts", label: "Accounts", icon: Landmark },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "goals", label: "Goals", icon: Target },
-  { id: "settings", label: "Profile", icon: CircleUserRound },
 ];
 const labels: Record<Account["type"], string> = { credit: "Credit card", checking: "Checking", savings: "Savings", cash: "Cash", investment: "Investment", loan: "Loan", other: "Other" };
 

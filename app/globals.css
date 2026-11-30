@@ -802,7 +802,9 @@ button.viz-legend-item:disabled { cursor: default; }
   .widget { padding: var(--space-4) var(--space-4) var(--space-3); border-radius: var(--radius-md); }
   .widget-head { flex-wrap: wrap; }
   .widget-title { flex: 1 1 160px; }
-  .widget-tools { margin-left: auto; }
+  .widget-tools { flex: 1 1 100%; min-width: 0; }
+  .widget-tools .compact-field { flex: 1 1 auto; min-width: 0; }
+  .widget-tools select.compact-select { width: 100%; }
   .widget-menu { right: 0; }
   .widget-grip { display: none; }
   .widget-catalog li { grid-template-columns: auto minmax(0, 1fr); }
@@ -1016,7 +1018,7 @@ button.viz-legend-item:disabled { cursor: default; }
   .workflow-tracker-latest { padding-top: var(--space-4); border-top: 1px solid var(--border); }
   .settings-actions > .button { flex: 1 1 auto; }
 
-  .modal { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+  .modal, .modal.modal-sm, .modal.modal-lg, .modal.modal-xl { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
   .modal-head { padding: var(--space-5) var(--space-5) var(--space-4); }
   .modal .form-grid { grid-template-columns: minmax(0, 1fr); padding: var(--space-5); }
   .modal form > .alert { margin: 0 var(--space-5) var(--space-4); }
