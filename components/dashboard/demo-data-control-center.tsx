@@ -217,7 +217,7 @@ export function DemoDataControlCenter({
     const plan = planCategoryAdjustment({
       transactions, userId: "demo", idPrefix: `demo-adjustment-${crypto.randomUUID()}`,
       accountId: accountForHistory, category: adjustment.category, type: adjustment.type,
-      mode: adjustment.mode, amount, ...range,
+      mode: adjustment.mode, amount, startDate: range.start, endDate: range.end,
     });
     setAdjustmentPreview(plan);
     setAdjustmentPreviewKey(key);
