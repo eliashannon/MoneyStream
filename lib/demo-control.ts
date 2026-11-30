@@ -1,4 +1,4 @@
-import type { Transaction } from "./types";
+import type { Account, BalanceSnapshot, Transaction } from "./types";
 
 export const demoExpenseCategories = [
   "Housing", "Groceries", "Restaurants", "Transportation", "Utilities", "Subscriptions",
@@ -60,6 +60,44 @@ function randomFor(seed: string) {
 
 function cents(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+export function generateDemoBalanceSnapshots(
+  accounts: Account[],
+  asOfDate: string,
+  openingBalances: Record<string, number>,
+): BalanceSnapshot[] {
+  const today = parseDate(asOfDate);
+  const yearStart = new Date(today.getFullYear(), 0, 1);
+  const yearStartDate = formatDate(yearStart);
+  const totalYearDays = Math.max(1, Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(yearStart.getFullYear(), 0, 1)) / 86_400_000));
+  const snapshotDates = new Set([yearStartDate, asOfDate]);
+
+  for (let month = 0; month <= today.getMonth(); month += 1) {
+    const monthEnd = new Date(today.getFullYear(), month + 1, 0);
+    if (monthEnd <= today) snapshotDates.add(formatDate(monthEnd));
+  }
+
+  return [...snapshotDates].sort().map((date) => {
+    const snapshotDate = parseDate(date);
+    const elapsedDays = Math.round((Date.UTC(snapshotDate.getFullYear(), snapshotDate.getMonth(), snapshotDate.getDate()) - Date.UTC(yearStart.getFullYear(), 0, 1)) / 86_400_000);
+    const progress = Math.min(1, elapsedDays / totalYearDays);
+    return {
+      id: `demo:${date}`,
+      userId: "demo",
+      date,
+      accounts: accounts.map((account) => {
+        const openingBalance = openingBalances[account.id] ?? account.balance;
+        return {
+          accountId: account.id,
+          name: account.name,
+          type: account.type,
+          balance: cents(openingBalance + (account.balance - openingBalance) * progress),
+          includeInNetWorth: account.includeInNetWorth !== false,
+        };
+      }),
+    };
+  });
 }
 
 export function planCategoryAdjustment(options: {

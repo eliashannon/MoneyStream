@@ -1,4 +1,4 @@
-import { demoAccounts, demoActivity, demoBudgets, demoGoals, demoTransactions, demoUser } from "./demoData";
+import { demoAccounts, demoActivity, demoBudgets, demoGoals, demoSnapshots, demoTransactions, demoUser } from "./demoData";
 import { Account, ActivityEvent, BalanceSnapshot, Budget, Goal, Transaction, User } from "./types";
 import { z } from "zod";
 
@@ -8,10 +8,17 @@ const STORES = ["users", "accounts", "activity", "transactions", "goals", "budge
 type Store = (typeof STORES)[number];
 let opening: Promise<IDBDatabase> | undefined;
 
+function addIfMissing<T extends { id: string }>(store: IDBObjectStore, item: T) {
+  const request = store.get(item.id);
+  request.onsuccess = () => {
+    if (request.result === undefined) store.add(item);
+  };
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   if (!opening) {
     opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 4);
+      const request = indexedDB.open(DB_NAME, 5);
       request.onupgradeneeded = (event) => {
         const db = request.result;
         for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
@@ -27,6 +34,12 @@ function openDatabase(): Promise<IDBDatabase> {
         if (event.oldVersion < 2) {
           demoTransactions.forEach((item) => tx.objectStore("transactions").add(item));
           demoGoals.forEach((item) => tx.objectStore("goals").add(item));
+        }
+        if (event.oldVersion >= 2 && event.oldVersion < 5) {
+          for (const item of demoTransactions) addIfMissing(tx.objectStore("transactions"), item);
+        }
+        if (event.oldVersion < 5) {
+          for (const snapshot of demoSnapshots) addIfMissing(tx.objectStore("balanceSnapshots"), snapshot);
         }
       };
       request.onsuccess = () => {
@@ -124,6 +137,7 @@ async function resetDemoData(): Promise<void> {
           for (const account of demoAccounts) tx.objectStore("accounts").put(account);
           for (const event of demoActivity) tx.objectStore("activity").put(event);
           for (const item of demoTransactions) tx.objectStore("transactions").put(item);
+          for (const snapshot of demoSnapshots) tx.objectStore("balanceSnapshots").put(snapshot);
           for (const goal of demoGoals) tx.objectStore("goals").put(goal);
           for (const budget of demoBudgets) tx.objectStore("budgets").put(budget);
         }

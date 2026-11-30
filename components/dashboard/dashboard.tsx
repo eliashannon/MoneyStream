@@ -19,7 +19,7 @@ import { ChartTooltip } from "./chart-tooltip";
 import { DemoDataControlCenter } from "./demo-data-control-center";
 import { amountChange, availableCredit, cashFlow, creditUtilization, currency, netPosition, snapshotNetPositionInRange } from "@/lib/finance";
 import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
-import { getOverviewComparisonRanges, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
+import { getOverviewComparisonRanges, getOverviewRange, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
 import { exportBackup, replaceFinancialData, storage } from "@/lib/storage";
 import { Account, BalanceSnapshot, Budget, Goal, Session, Transaction } from "@/lib/types";
 
@@ -49,7 +49,13 @@ const moreDescriptions: Record<string, string> = {
 const labels: Record<Account["type"], string> = { credit: "Credit card", checking: "Checking", savings: "Savings", cash: "Cash", investment: "Investment", loan: "Loan", other: "Other" };
 const accountIconTone = (type: Account["type"]) => `account-icon account-icon-${type}`;
 
-function PeriodChange({ current, previous, inverse = false, unit = "currency" }: { current?: number; previous?: number; inverse?: boolean; unit?: "currency" | "percentagePoints" }) {
+function PeriodChange({ current, previous, inverse = false, unit = "currency", comparisonLabel = "compared with the prior period" }: {
+  current?: number;
+  previous?: number;
+  inverse?: boolean;
+  unit?: "currency" | "percentagePoints";
+  comparisonLabel?: string;
+}) {
   if (current === undefined || previous === undefined) {
     return <div className="dashboard-stat-change neutral" role="status">Comparison unavailable</div>;
   }
@@ -67,7 +73,7 @@ function PeriodChange({ current, previous, inverse = false, unit = "currency" }:
     ? "unchanged"
     : `${amount > 0 ? "increased" : "decreased"} by ${amountValue}`;
 
-  return <div className={`dashboard-stat-change ${favorable}`} aria-label={`${percentLabel}, ${accessibleChange} compared with the prior period`}>
+  return <div className={`dashboard-stat-change ${favorable}`} aria-label={`${percentLabel}, ${accessibleChange} ${comparisonLabel}`}>
     <Icon size={14} aria-hidden="true" />
     <span>{percentLabel}</span><span aria-hidden="true">·</span><span>{amountLabel}</span>
   </div>;
@@ -324,8 +330,9 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const spendingTotal = currency.format(spending.total);
   const savingsRate = selectedFlow.income ? selectedFlow.net / selectedFlow.income * 100 : 0;
   const previousSavingsRate = previousFlow.income ? previousFlow.net / previousFlow.income * 100 : 0;
-  const selectedBalance = snapshotNetPositionInRange(snapshots, comparisonRanges.current);
-  const previousBalance = snapshotNetPositionInRange(snapshots, comparisonRanges.previous);
+  const yearStart = getOverviewRange("year").start;
+  const yearStartBalance = snapshotNetPositionInRange(snapshots, { start: yearStart, end: yearStart });
+  const currentBalance = netPosition(accounts);
   const budgetSuggestions = [...new Set(transactions.filter((item) => item.type === "expense").map((item) => item.category.trim()).filter(Boolean))].sort();
 
   return <div className="app-shell finance-shell">
@@ -352,7 +359,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
             <div className="dashboard-intro-actions"><label className="dashboard-month"><CalendarDays size={17} aria-hidden /><span className="sr-only">Dashboard date range</span><select className="overview-range-select" aria-label="Dashboard date range" value={overviewRange} onChange={(event) => setOverviewRange(event.target.value as OverviewRange)}>{Object.entries(overviewRangeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><span className="local-pill dashboard-live"><i aria-hidden="true" /> Live data</span><button className="button primary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={16} aria-hidden /> Add transaction</button></div>
           </header>
           {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3, 4].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
-            <div className="finance-stat dashboard-stat dashboard-total-stat"><div><span className="finance-icon" aria-hidden="true"><Wallet size={19} /></span><strong>Total Balance</strong><button className="net-visibility dashboard-balance-toggle" type="button" aria-label={balanceVisible ? "Hide Total Balance" : "Show Total Balance"} aria-pressed={!balanceVisible} onClick={() => setBalanceVisible(!balanceVisible)}>{balanceVisible ? <Eye size={17} /> : <EyeOff size={17} />}</button></div><b>{balanceVisible ? currency.format(netPosition(accounts)) : "••••••"}</b><small>Net position across your accounts</small>{balanceVisible ? <PeriodChange current={selectedBalance} previous={previousBalance} /> : <div className="dashboard-stat-change neutral" aria-label="Balance comparison hidden">Balance comparison hidden</div>}</div>
+            <div className="finance-stat dashboard-stat dashboard-total-stat"><div><span className="finance-icon" aria-hidden="true"><Wallet size={19} /></span><strong>Total Balance</strong><button className="net-visibility dashboard-balance-toggle" type="button" aria-label={balanceVisible ? "Hide Total Balance" : "Show Total Balance"} aria-pressed={!balanceVisible} onClick={() => setBalanceVisible(!balanceVisible)}>{balanceVisible ? <Eye size={17} /> : <EyeOff size={17} />}</button></div><b>{balanceVisible ? currency.format(currentBalance) : "••••••"}</b><small>Net position · year-to-date change</small>{balanceVisible ? <PeriodChange current={currentBalance} previous={yearStartBalance} comparisonLabel="since the start of the year" /> : <div className="dashboard-stat-change neutral" aria-label="Balance comparison hidden">Balance comparison hidden</div>}</div>
             <a className="finance-stat dashboard-stat dashboard-trend-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(selectedFlow.income)}</b><small>{overviewRangeLabels[overviewRange]}</small><PeriodChange current={selectedFlow.income} previous={previousFlow.income} /></a>
             <a className="finance-stat dashboard-stat dashboard-trend-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(selectedFlow.expenses)}</b><small>{overviewRangeLabels[overviewRange]}</small><PeriodChange current={selectedFlow.expenses} previous={previousFlow.expenses} inverse /></a>
             <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><PiggyBank size={19} /></span><strong>Savings rate</strong></div><b>{savingsRate.toFixed(1)}%</b><small>{selectedFlow.income ? "Income remaining after expenses" : "Add income to calculate your rate"}</small><PeriodChange current={savingsRate} previous={previousSavingsRate} unit="percentagePoints" /></div>

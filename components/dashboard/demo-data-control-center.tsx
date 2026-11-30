@@ -414,7 +414,7 @@ export function DemoDataControlCenter({
   }
 
   async function resetDemo() {
-    if (!window.confirm("Restore the original demo accounts, goals, budgets, and May–November 2026 activity? All current demo records will be replaced. Other profiles are untouched.")) return;
+    if (!window.confirm("Restore the original demo accounts, goals, budgets, and year-to-date activity? All current demo records will be replaced. Other profiles are untouched.")) return;
     await finishOperation("The original demo dataset was restored.", async () => {
       await storage.resetDemoData();
       setGeneratedPreview([]);
@@ -560,7 +560,7 @@ export function DemoDataControlCenter({
         <button className="button destructive" disabled={busy} onClick={() => void clearTransactions()}><ArrowDown size={16} aria-hidden /> Clear demo transactions</button>
         <button className="button primary" disabled={busy} onClick={() => void resetDemo()}><ArrowUp size={16} aria-hidden /> Regenerate demo data</button>
       </div>
-      <p className="demo-control-note">Reset restores the original demo profiles and seeded May 30–November 30, 2026 activity. Clear transactions keeps demo account, budget, and goal definitions. Other local user records are not modified.</p>
+      <p className="demo-control-note">Reset restores the original demo profiles and sample activity from January 1 through today. Clear transactions keeps demo account, budget, and goal definitions. Other local user records are not modified.</p>
     </ControlSection>
     {busy && <p className="demo-control-working" role="status"><span className="button-spinner" aria-hidden="true" /> Saving demo changes…</p>}
     {error && <div role="alert" className="alert">{error}</div>}

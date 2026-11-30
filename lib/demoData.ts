@@ -1,8 +1,12 @@
-import { Account, ActivityEvent, Goal, Transaction, User } from "./types";
-import { generateHistoricalTransactions } from "./demo-control";
+import { Account, ActivityEvent, BalanceSnapshot, Goal, Transaction, User } from "./types";
+import { generateDemoBalanceSnapshots, generateHistoricalTransactions } from "./demo-control";
 
 const createdAt = new Date().toISOString();
 const dueIn = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+const localDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const today = new Date();
+const todayDate = localDate(today);
+const yearStartDate = `${today.getFullYear()}-01-01`;
 export const demoUser: User = { id: "demo", username: "demo", password: "demo", createdAt };
 
 export const demoAccounts: Account[] = [
@@ -31,4 +35,12 @@ export const demoBudgets = [
   { id: "demo-budget-transport", userId: "demo", category: "Transportation", monthlyLimit: 300, createdAt },
 ];
 
-export const demoTransactions: Transaction[] = generateHistoricalTransactions("demo", "2026-05-30", "2026-11-30", "demo-checking");
+export const demoTransactions: Transaction[] = generateHistoricalTransactions("demo", yearStartDate, todayDate, "demo-checking");
+
+const openingBalances: Record<string, number> = {
+  "demo-card-1": 3500,
+  "demo-card-2": 1250,
+  "demo-checking": 6000,
+  "demo-savings": 11500,
+};
+export const demoSnapshots: BalanceSnapshot[] = generateDemoBalanceSnapshots(demoAccounts, todayDate, openingBalances);
