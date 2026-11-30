@@ -17,13 +17,14 @@ import { AnalyticsWorkspace } from "@/components/analytics/analytics-workspace";
 import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
 import { DemoDataControlCenter } from "./demo-data-control-center";
-import { amountChange, availableCredit, cashFlow, creditUtilization, currency, netPosition, snapshotNetPositionInRange } from "@/lib/finance";
+import { amountChange, availableCredit, cashFlow, cashFlowByDay, cashFlowByWeek, creditUtilization, currency, netPosition, snapshotNetPositionInRange } from "@/lib/finance";
 import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
 import { getOverviewComparisonRanges, getOverviewRange, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
 import { exportBackup, replaceFinancialData, storage } from "@/lib/storage";
 import { Account, BalanceSnapshot, Budget, Goal, Session, Transaction } from "@/lib/types";
 
 type Editor = { kind: "goal"; value?: Goal } | { kind: "transaction"; value?: Transaction };
+type CashFlowPeriod = 1 | 3 | 6 | 12 | "1W";
 const nav = [
   { id: "overview", label: "Dashboard", icon: Home },
   { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
@@ -131,7 +132,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const [error, setError] = useState("");
   const [accountEditor, setAccountEditor] = useState<Account | null | undefined>();
   const [editor, setEditor] = useState<Editor>();
-  const [period, setPeriod] = useState(6);
+  const [period, setPeriod] = useState<CashFlowPeriod>(6);
   const [overviewRange, setOverviewRange] = useState<OverviewRange>("month");
   const [budgetEditor, setBudgetEditor] = useState<Budget | null | undefined>();
   const [search, setSearch] = useState("");
@@ -318,7 +319,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
     } catch { setError("Could not erase all local data."); }
   }
   const recent = [...transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
-  const chart = cashFlow(transactions, period);
+  const chart = period === "1W"
+    ? cashFlowByDay(transactions)
+    : period === 1
+      ? cashFlowByWeek(transactions)
+      : cashFlow(transactions, period);
   const current = cashFlow(transactions, 2);
   const change = (current[1].income - current[1].expenses) - (current[0].income - current[0].expenses);
   const comparisonRanges = getOverviewComparisonRanges(overviewRange);
@@ -367,8 +372,8 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
           </div>}
         </section>
         <div className="finance-middle">
-          <p className="sr-only">Cash flow by month: {chart.map((point) => `${point.name}: income ${currency.format(point.income)}, expenses ${currency.format(point.expenses)}.`).join(" ")}</p>
-          <section className="finance-panel dashboard-cash-flow"><div className="finance-panel-head"><div><h2><BarChart3 size={20} aria-hidden /> Cash Flow</h2><p className="panel-sub">Track your income and spending over time.</p></div><div className="periods" role="group" aria-label="Cash flow period">{[1, 3, 6, 12].map((n) => <button key={n} className={period === n ? "active" : ""} aria-pressed={period === n} onClick={() => setPeriod(n)}>{n === 12 ? "1Y" : `${n}M`}</button>)}</div></div><div className="chart-legend dashboard-chart-legend"><span><i /> Income</span><span><i /> Expenses</span></div><div className="finance-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{ top: 10, right: 5, left: 0, bottom: 0 }}><defs><linearGradient id="dashboard-income-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart-income)" stopOpacity={0.24} /><stop offset="95%" stopColor="var(--chart-income)" stopOpacity={0.02} /></linearGradient><linearGradient id="dashboard-expense-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--danger)" stopOpacity={0.14} /><stop offset="95%" stopColor="var(--danger)" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid vertical={false} stroke="var(--chart-grid)" /><XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} /><YAxis width={55} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} tickFormatter={(value: number) => `$${value >= 1000 ? `${value / 1000}k` : value}`} /><ChartTooltip formatter={(value) => currency.format(Number(value))} /><Area type="monotone" dataKey="income" name="Income" stroke="var(--chart-income)" fill="url(#dashboard-income-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /><Area type="monotone" dataKey="expenses" name="Expenses" stroke="var(--danger)" fill="url(#dashboard-expense-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div><p className="finance-muted">Transfers and card payments are excluded from cash flow.</p></section>
+          <p className="sr-only">Cash flow by selected period: {chart.map((point) => `${point.name}: income ${currency.format(point.income)}, expenses ${currency.format(point.expenses)}.`).join(" ")}</p>
+          <section className="finance-panel dashboard-cash-flow"><div className="finance-panel-head"><div><h2><BarChart3 size={20} aria-hidden /> Cash Flow</h2><p className="panel-sub">Track your income and spending over time.</p></div><div className="periods" role="group" aria-label="Cash flow period">{(["1W", 1, 3, 6, 12] as const).map((range) => <button key={range} className={period === range ? "active" : ""} aria-pressed={period === range} onClick={() => setPeriod(range)}>{range === "1W" ? range : range === 12 ? "1Y" : `${range}M`}</button>)}</div></div><div className="chart-legend dashboard-chart-legend"><span><i /> Income</span><span><i /> Expenses</span></div><div className="finance-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{ top: 10, right: 5, left: 0, bottom: 0 }}><defs><linearGradient id="dashboard-income-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart-income)" stopOpacity={0.24} /><stop offset="95%" stopColor="var(--chart-income)" stopOpacity={0.02} /></linearGradient><linearGradient id="dashboard-expense-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--danger)" stopOpacity={0.14} /><stop offset="95%" stopColor="var(--danger)" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid vertical={false} stroke="var(--chart-grid)" /><XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} /><YAxis width={55} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} tickFormatter={(value: number) => `$${value >= 1000 ? `${value / 1000}k` : value}`} /><ChartTooltip formatter={(value) => currency.format(Number(value))} /><Area type="monotone" dataKey="income" name="Income" stroke="var(--chart-income)" fill="url(#dashboard-income-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /><Area type="monotone" dataKey="expenses" name="Expenses" stroke="var(--danger)" fill="url(#dashboard-expense-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div><p className="finance-muted">Transfers and card payments are excluded from cash flow.</p></section>
           <section className="finance-panel dashboard-spending">
             <div className="finance-panel-head"><div><h2><CreditCard size={20} aria-hidden /> Spending Breakdown</h2><p className="panel-sub">Where your money goes · {overviewRangeLabels[overviewRange].toLocaleLowerCase()}.</p><PeriodChange current={selectedFlow.expenses} previous={previousFlow.expenses} inverse /></div></div>
             {spending.slices.length ? (

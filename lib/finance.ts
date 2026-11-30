@@ -47,15 +47,60 @@ export function goalOverview(goals: Goal[]) {
   }), { current: 0, target: 0, completed: 0 });
 }
 
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function cashFlowForRange(transactions: Transaction[], start: string, end: string) {
+  const items = transactions.filter((item) => item.date >= start && item.date <= end);
+  return {
+    income: items.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0),
+    expenses: items.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0),
+  };
+}
+
 export function cashFlow(transactions: Transaction[], months: number, now = new Date()) {
   return Array.from({ length: months }, (_, index) => {
     const date = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    const items = transactions.filter((item) => item.date.startsWith(key));
+    const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0);
     return {
       name: date.toLocaleDateString("en-US", { month: "short", ...(months > 6 ? { year: "2-digit" } : {}) }),
-      income: items.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0),
-      expenses: items.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0),
+      ...cashFlowForRange(transactions, `${key}-01`, dateKey(monthEnd)),
+    };
+  });
+}
+
+export function cashFlowByWeek(transactions: Transaction[], now = new Date()) {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const firstDay = new Date(end);
+  firstDay.setDate(firstDay.getDate() - 27);
+  return Array.from({ length: 4 }, (_, index) => {
+    const start = new Date(firstDay);
+    start.setDate(start.getDate() + index * 7);
+    const stop = new Date(start);
+    stop.setDate(stop.getDate() + 6);
+    const startLabel = start.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const endLabel = start.getMonth() === stop.getMonth()
+      ? String(stop.getDate())
+      : stop.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return {
+      name: `${startLabel}–${endLabel}`,
+      ...cashFlowForRange(transactions, dateKey(start), dateKey(stop)),
+    };
+  });
+}
+
+export function cashFlowByDay(transactions: Transaction[], now = new Date()) {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const firstDay = new Date(end);
+  firstDay.setDate(firstDay.getDate() - 6);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(firstDay);
+    date.setDate(date.getDate() + index);
+    return {
+      name: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      ...cashFlowForRange(transactions, dateKey(date), dateKey(date)),
     };
   });
 }
