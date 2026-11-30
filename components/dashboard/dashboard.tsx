@@ -326,7 +326,16 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
       : cashFlow(transactions, period);
   const current = cashFlow(transactions, 2);
   const change = (current[1].income - current[1].expenses) - (current[0].income - current[0].expenses);
-  const comparisonRanges = getOverviewComparisonRanges(overviewRange);
+  const historyBounds = transactions.reduce<{ start: string; end: string } | undefined>((range, item) => ({
+    start: !range || item.date < range.start ? item.date : range.start,
+    end: !range || item.date > range.end ? item.date : range.end,
+  }), undefined);
+  const comparisonRanges = getOverviewComparisonRanges(overviewRange, new Date(), historyBounds);
+  const overviewRangeDescription = overviewRange === "allTime"
+    ? "all time"
+    : overviewRange === "ytd"
+      ? "year to date"
+      : overviewRangeLabels[overviewRange].toLocaleLowerCase();
   const selectedTransactions = transactions.filter((item) => item.date >= comparisonRanges.current.start && item.date <= comparisonRanges.current.end);
   const previousTransactions = transactions.filter((item) => item.date >= comparisonRanges.previous.start && item.date <= comparisonRanges.previous.end);
   const selectedFlow = totals(selectedTransactions);
@@ -375,7 +384,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
           <p className="sr-only">Cash flow by selected period: {chart.map((point) => `${point.name}: income ${currency.format(point.income)}, expenses ${currency.format(point.expenses)}.`).join(" ")}</p>
           <section className="finance-panel dashboard-cash-flow"><div className="finance-panel-head"><div><h2><BarChart3 size={20} aria-hidden /> Cash Flow</h2><p className="panel-sub">Track your income and spending over time.</p></div><div className="periods" role="group" aria-label="Cash flow period">{(["1W", 1, 3, 6, 12] as const).map((range) => <button key={range} className={period === range ? "active" : ""} aria-pressed={period === range} onClick={() => setPeriod(range)}>{range === "1W" ? range : range === 12 ? "1Y" : `${range}M`}</button>)}</div></div><div className="chart-legend dashboard-chart-legend"><span><i /> Income</span><span><i /> Expenses</span></div><div className="finance-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{ top: 10, right: 5, left: 0, bottom: 0 }}><defs><linearGradient id="dashboard-income-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart-income)" stopOpacity={0.24} /><stop offset="95%" stopColor="var(--chart-income)" stopOpacity={0.02} /></linearGradient><linearGradient id="dashboard-expense-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--danger)" stopOpacity={0.14} /><stop offset="95%" stopColor="var(--danger)" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid vertical={false} stroke="var(--chart-grid)" /><XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} /><YAxis width={55} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} tickFormatter={(value: number) => `$${value >= 1000 ? `${value / 1000}k` : value}`} /><ChartTooltip formatter={(value) => currency.format(Number(value))} /><Area type="monotone" dataKey="income" name="Income" stroke="var(--chart-income)" fill="url(#dashboard-income-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /><Area type="monotone" dataKey="expenses" name="Expenses" stroke="var(--danger)" fill="url(#dashboard-expense-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div><p className="finance-muted">Transfers and card payments are excluded from cash flow.</p></section>
           <section className="finance-panel dashboard-spending">
-            <div className="finance-panel-head"><div><h2><CreditCard size={20} aria-hidden /> Spending Breakdown</h2><p className="panel-sub">Where your money goes · {overviewRangeLabels[overviewRange].toLocaleLowerCase()}.</p><PeriodChange current={selectedFlow.expenses} previous={previousFlow.expenses} inverse /></div></div>
+            <div className="finance-panel-head"><div><h2><CreditCard size={20} aria-hidden /> Spending Breakdown</h2><p className="panel-sub">Where your money goes · {overviewRangeDescription}.</p><PeriodChange current={selectedFlow.expenses} previous={previousFlow.expenses} inverse /></div></div>
             {spending.slices.length ? (
               <div className="spending-overview">
                 <div className="spending-donut" aria-hidden="true">
@@ -386,7 +395,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
                 </div>
                 <ul className="spending-legend">{spending.slices.map((slice) => <li key={slice.category}><button type="button" className="spending-category-action" aria-label={`View transactions for ${slice.category}`} onClick={() => { setFocusedCategories(slice.members); setSearch(""); setTransactionFilterReset((key) => key + 1); window.location.hash = "transactions"; }}><span className="spending-category"><i style={{ background: categoryColor(slice.slot) }} />{slice.category}</span><ArrowRight size={14} aria-hidden /></button><strong>{currency.format(slice.amount)}</strong><small>{Math.round(slice.share * 100)}%</small></li>)}</ul>
               </div>
-            ) : <p className="spending-empty">No expenses recorded for {overviewRangeLabels[overviewRange].toLocaleLowerCase()}.</p>}
+            ) : <p className="spending-empty">No expenses recorded for {overviewRangeDescription}.</p>}
           </section>
         </div>
         <div className="finance-bottom">
