@@ -747,7 +747,8 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 .demo-overview-grid span { color: var(--muted); font-size: var(--text-xs); }
 .demo-overview-grid strong { font-size: var(--text-base); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .demo-control-note { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
-.demo-control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-4); }
+.demo-control-grid { columns: 2; column-gap: var(--space-4); }
+.demo-control-grid > .demo-control-section { display: inline-block; width: 100%; margin: 0 0 var(--space-4); break-inside: avoid; vertical-align: top; }
 .demo-control-section { min-width: 0; padding: var(--space-5); }
 .demo-control-section h3 { color: var(--text); }
 .demo-control-section-heading { margin-bottom: var(--space-4); }
@@ -1234,7 +1235,7 @@ button.viz-legend-item:disabled { cursor: default; }
   .demo-control-overview { padding: var(--space-4); }
   .demo-control-overview-head { flex-direction: column; }
   .demo-simulation-date { width: 100%; }
-  .demo-control-grid { grid-template-columns: minmax(0, 1fr); }
+  .demo-control-grid { columns: 1; }
   .demo-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .demo-overview-grid > div { min-height: 62px; padding: 9px; }
   .demo-form-grid { gap: 10px; }
