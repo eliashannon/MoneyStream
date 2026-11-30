@@ -16,6 +16,7 @@ import { GoalsWorkspace } from "./goals-workspace";
 import { AnalyticsWorkspace } from "@/components/analytics/analytics-workspace";
 import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
+import { DemoDataControlCenter } from "./demo-data-control-center";
 import { amountChange, availableCredit, cashFlow, creditUtilization, currency, netPosition, snapshotNetPositionInRange } from "@/lib/finance";
 import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
 import { getOverviewComparisonRanges, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
@@ -217,12 +218,41 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   }, []);
 
   async function saveAccount(account: Account) {
-    await storage.saveAccount(account);
+    const previous = accounts.find((item) => item.id === account.id);
+    const balanceChange = account.balance - (previous?.balance ?? 0);
+    if (session.userId === "demo" && balanceChange !== 0) {
+      await storage.saveAccountWithAdjustment(account, {
+        id: crypto.randomUUID(),
+        userId: "demo",
+        description: `${previous ? "Balance adjustment" : "Opening balance"} · ${account.name}`,
+        category: "Balance adjustment",
+        type: "transfer",
+        amount: Math.abs(balanceChange),
+        date: new Date().toLocaleDateString("en-CA"),
+        accountId: account.id,
+        notes: `Account balance changed from ${previous?.balance ?? 0} to ${account.balance}.`,
+      });
+    } else await storage.saveAccount(account);
     await refresh();
     setAccountEditor(undefined);
   }
   async function saveRecord(item: Goal | Transaction) {
-    if ("target" in item) await storage.saveGoal(item);
+    if ("target" in item) {
+      const previous = goals.find((goal) => goal.id === item.id);
+      const contribution = item.current - (previous?.current ?? 0);
+      if (session.userId === "demo" && contribution !== 0) {
+        await storage.saveGoalContribution(item, {
+          id: crypto.randomUUID(),
+          userId: "demo",
+          description: `${contribution > 0 ? "Contribution" : "Contribution removal"} · ${item.name}`,
+          category: contribution > 0 ? "Savings contribution" : "Savings contribution reversal",
+          type: "transfer",
+          amount: Math.abs(contribution),
+          date: new Date().toLocaleDateString("en-CA"),
+          notes: `Goal progress changed from ${previous?.current ?? 0} to ${item.current}.`,
+        });
+      } else await storage.saveGoal(item);
+    }
     else await storage.saveTransaction(item);
     await refresh();
     setEditor(undefined);
@@ -392,6 +422,16 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
             <div className="settings-actions"><button className="button destructive" onClick={erase}><Trash2 size={16} aria-hidden /> Erase local financial data</button><button className="button destructive" onClick={eraseAll}><Trash2 size={16} aria-hidden /> Erase all local data</button></div>
           </section>
           </div>
+          {session.userId === "demo" && <DemoDataControlCenter
+            accounts={accounts} transactions={transactions} budgets={budgets} goals={goals} snapshots={snapshots}
+            onRefresh={refresh}
+            onAddAccount={() => setAccountEditor(null)} onEditAccount={setAccountEditor}
+            onDeleteAccount={(account) => void remove("account", account.id, account.name)}
+            onAddBudget={() => setBudgetEditor(null)} onEditBudget={setBudgetEditor}
+            onDeleteBudget={(budget) => void remove("budget", budget.id, budget.category)}
+            onAddGoal={() => setEditor({ kind: "goal" })} onEditGoal={(goal) => setEditor({ kind: "goal", value: goal })}
+            onDeleteGoal={(goal) => void remove("goal", goal.id, goal.name)}
+          />}
           <div className="workflow-tracker" role="status" aria-live="polite"><div className="workflow-tracker-title"><span className="workflow-tracker-icon"><BarChart3 size={19} /></span><div><strong>Workflow activity</strong><small>GitHub Actions · read-only</small></div></div><div className="workflow-tracker-count"><strong>{workflowLoading ? "—" : workflowRuns?.completed ?? "Unavailable"}</strong><span>completed runs</span></div><div className="workflow-tracker-latest"><span className={`workflow-status-dot ${workflowRuns?.status ?? ""}`} /><div><small>Latest result</small><strong>{workflowLoading ? "Checking GitHub…" : workflowRuns ? `${workflowRuns.latest} · ${workflowRuns.status}` : "Could not load workflow status"}</strong></div></div></div>
         </section>
         </div>

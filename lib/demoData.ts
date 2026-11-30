@@ -1,4 +1,5 @@
 import { Account, ActivityEvent, Goal, Transaction, User } from "./types";
+import { generateHistoricalTransactions } from "./demo-control";
 
 const createdAt = new Date().toISOString();
 const dueIn = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
@@ -23,13 +24,11 @@ export const demoGoals: Goal[] = [
   { id: "demo-goal-retirement", userId: "demo", name: "Retirement savings", current: 20000, target: 100000 },
 ];
 
-export const demoTransactions: Transaction[] = Array.from({ length: 6 }, (_, index) => {
-  const date = new Date();
-  date.setDate(1);
-  date.setMonth(date.getMonth() - index);
-  const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  return [
-    { id: `demo-income-${index}`, userId: "demo", description: "Direct deposit", category: "Income", type: "income" as const, amount: 5700 + index * 100, date: `${month}-05`, accountId: "demo-checking" },
-    { id: `demo-expense-${index}`, userId: "demo", description: "Monthly expenses", category: "Living expenses", type: "expense" as const, amount: 4300 + index * 80, date: `${month}-10`, accountId: "demo-checking" },
-  ];
-}).flat();
+export const demoBudgets = [
+  { id: "demo-budget-housing", userId: "demo", category: "Housing", monthlyLimit: 1900, createdAt },
+  { id: "demo-budget-groceries", userId: "demo", category: "Groceries", monthlyLimit: 650, createdAt },
+  { id: "demo-budget-restaurants", userId: "demo", category: "Restaurants", monthlyLimit: 350, createdAt },
+  { id: "demo-budget-transport", userId: "demo", category: "Transportation", monthlyLimit: 300, createdAt },
+];
+
+export const demoTransactions: Transaction[] = generateHistoricalTransactions("demo", "2026-05-30", "2026-11-30", "demo-checking");

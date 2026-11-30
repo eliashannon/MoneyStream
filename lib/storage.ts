@@ -1,4 +1,4 @@
-import { demoAccounts, demoActivity, demoGoals, demoTransactions, demoUser } from "./demoData";
+import { demoAccounts, demoActivity, demoBudgets, demoGoals, demoTransactions, demoUser } from "./demoData";
 import { Account, ActivityEvent, BalanceSnapshot, Budget, Goal, Transaction, User } from "./types";
 import { z } from "zod";
 
@@ -20,6 +20,7 @@ function openDatabase(): Promise<IDBDatabase> {
           tx.objectStore("users").add(demoUser);
           demoAccounts.forEach((account) => tx.objectStore("accounts").add(account));
           demoActivity.forEach((event) => tx.objectStore("activity").add(event));
+          demoBudgets.forEach((budget) => tx.objectStore("budgets").add(budget));
         }
         // Demo transactions and goals arrived with version 2. Adding them again on a
         // later upgrade would hit existing keys and abort the whole upgrade.
@@ -86,6 +87,101 @@ async function deleteAccount(id: string): Promise<void> {
   });
 }
 
+function requireDemoUser(userId: string) {
+  if (userId !== "demo") throw new Error("Demo data operations are restricted to the demo account.");
+}
+
+async function clearDemoTransactions(): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["transactions", "balanceSnapshots"], "readwrite");
+    for (const name of ["transactions", "balanceSnapshots"] as const) {
+      const store = tx.objectStore(name);
+      const request = store.getAll();
+      request.onsuccess = () => {
+        for (const item of request.result as { id: string; userId: string }[]) if (item.userId === "demo") store.delete(item.id);
+      };
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Demo transaction clearing was aborted."));
+  });
+}
+
+async function resetDemoData(): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const names = ["accounts", "activity", "transactions", "goals", "budgets", "balanceSnapshots"] as const;
+    const tx = db.transaction([...names], "readwrite");
+    let remaining = names.length;
+    for (const name of names) {
+      const store = tx.objectStore(name);
+      const request = store.getAll();
+      request.onsuccess = () => {
+        for (const item of request.result as { id: string; userId: string }[]) if (item.userId === "demo") store.delete(item.id);
+        remaining -= 1;
+        if (remaining === 0) {
+          for (const account of demoAccounts) tx.objectStore("accounts").put(account);
+          for (const event of demoActivity) tx.objectStore("activity").put(event);
+          for (const item of demoTransactions) tx.objectStore("transactions").put(item);
+          for (const goal of demoGoals) tx.objectStore("goals").put(goal);
+          for (const budget of demoBudgets) tx.objectStore("budgets").put(budget);
+        }
+      };
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Demo reset was aborted."));
+  });
+}
+
+async function saveAccountWithAdjustment(account: Account, adjustment?: Transaction): Promise<void> {
+  requireDemoUser(account.userId);
+  if (adjustment && adjustment.userId !== account.userId) throw new Error("Account adjustment ownership does not match.");
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const stores = adjustment ? ["accounts", "transactions"] : ["accounts"];
+    const tx = db.transaction(stores, "readwrite");
+    tx.objectStore("accounts").put(account);
+    if (adjustment) tx.objectStore("transactions").add(adjustment);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Account adjustment was aborted."));
+  });
+}
+
+async function replaceDemoTransactions(upserts: Transaction[], deletes: string[]): Promise<void> {
+  if (upserts.some((item) => item.userId !== "demo")) throw new Error("Demo transactions cannot be written for another user.");
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("transactions", "readwrite");
+    const store = tx.objectStore("transactions");
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const demoIds = new Set((request.result as Transaction[]).filter((item) => item.userId === "demo").map((item) => item.id));
+      for (const id of deletes) if (demoIds.has(id)) store.delete(id);
+      for (const item of upserts) store.put(item);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Demo transaction update was aborted."));
+  });
+}
+
+async function saveGoalContribution(goal: Goal, transaction: Transaction): Promise<void> {
+  requireDemoUser(goal.userId);
+  if (transaction.userId !== goal.userId || transaction.type !== "transfer") throw new Error("Goal contributions must be demo-account transfers.");
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["goals", "transactions"], "readwrite");
+    tx.objectStore("goals").put(goal);
+    tx.objectStore("transactions").add(transaction);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Goal contribution was aborted."));
+  });
+}
+
 export const storage = {
   users: () => all<User>("users"),
   saveUser: (user: User) => write("users", user),
@@ -104,6 +200,44 @@ export const storage = {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("Could not import transactions."));
       tx.onabort = () => reject(tx.error ?? new Error("Transaction import was aborted."));
+    });
+  },
+  clearDemoTransactions,
+  resetDemoData,
+  saveAccountWithAdjustment,
+  replaceDemoTransactions,
+  saveGoalContribution,
+  restoreDemoBalances: async () => {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["accounts", "transactions"], "readwrite");
+      const accountsStore = tx.objectStore("accounts");
+      const accountsRequest = accountsStore.getAll();
+      accountsRequest.onsuccess = () => {
+        const existing = (accountsRequest.result as Account[]).filter((account) => account.userId === "demo");
+        const byId = new Map(existing.map((account) => [account.id, account]));
+        for (const original of demoAccounts) {
+          const current = byId.get(original.id);
+          const restored = current ? { ...current, balance: original.balance } as Account : original;
+          accountsStore.put(restored);
+          if (current && current.balance !== original.balance) {
+            tx.objectStore("transactions").put({
+              id: crypto.randomUUID(),
+              userId: "demo",
+              description: `Restored original balance: ${original.name}`,
+              category: "Balance adjustment",
+              type: "transfer",
+              amount: Math.abs(original.balance - current.balance),
+              date: localDate(),
+              accountId: original.id,
+              notes: `Balance restored from ${current.balance} to ${original.balance}.`,
+            } satisfies Transaction);
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("Balance restoration was aborted."));
     });
   },
   deleteTransaction: (id: string) => write("transactions", id, true),
