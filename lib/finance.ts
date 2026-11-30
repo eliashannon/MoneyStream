@@ -1,10 +1,10 @@
-import type { Account, CreditCardAccount, Goal, Transaction } from "./types";
+import type { Account, BalanceSnapshot, CreditCardAccount, Goal, SnapshotAccount, Transaction } from "./types";
 
 export const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export function amountChange(current: number, previous: number) {
   const amount = current - previous;
-  return { amount, percentage: previous === 0 ? (current === 0 ? 0 : null) : amount / previous * 100 };
+  return { amount, percentage: previous === 0 ? (current === 0 ? 0 : null) : amount / Math.abs(previous) * 100 };
 }
 
 export function availableCredit(account: CreditCardAccount): number | undefined {
@@ -16,10 +16,22 @@ export function creditUtilization(account: CreditCardAccount): number | undefine
   return limit && limit > 0 ? account.balance / limit * 100 : undefined;
 }
 
-export function netPosition(accounts: Account[]): number {
+function netPositionFromBalances(accounts: (Pick<SnapshotAccount, "type" | "balance"> & { includeInNetWorth?: boolean })[]): number {
   return accounts.filter((account) => account.includeInNetWorth !== false).reduce(
     (total, account) => total + (account.type === "credit" || account.type === "loan" ? -account.balance : account.balance), 0,
   );
+}
+
+export function netPosition(accounts: Account[]): number {
+  return netPositionFromBalances(accounts);
+}
+
+export function snapshotNetPositionInRange(snapshots: BalanceSnapshot[], range: { start: string; end: string }): number | undefined {
+  let latest: BalanceSnapshot | undefined;
+  for (const snapshot of snapshots) {
+    if (snapshot.date >= range.start && snapshot.date <= range.end && (!latest || snapshot.date > latest.date)) latest = snapshot;
+  }
+  return latest ? netPositionFromBalances(latest.accounts) : undefined;
 }
 
 export function accountOverview(accounts: Account[]) {
