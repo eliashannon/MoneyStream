@@ -237,6 +237,9 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const selectedTransactions = transactions.filter((item) => item.date >= selectedDates.start && item.date <= selectedDates.end);
   const selectedFlow = totals(selectedTransactions);
   const spending = spendingByCategory(selectedTransactions, categorySlots(transactions), { groupSmall: true });
+  const spendingTotal = currency.format(spending.total);
+  // Scale by the formatted label length so longer totals stay within the donut hole.
+  const spendingTotalFontSize = `clamp(7px, ${91 / spendingTotal.length}cqi, 18px)`;
   const savingsRate = selectedFlow.income ? selectedFlow.net / selectedFlow.income * 100 : 0;
   const budgetSuggestions = [...new Set(transactions.filter((item) => item.type === "expense").map((item) => item.category.trim()).filter(Boolean))].sort();
 
@@ -282,7 +285,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
                   {spending.slices.length === 1
                     ? <div className="spending-donut-ring" style={{ borderColor: categoryColor(spending.slices[0].slot) }} />
                     : <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={spending.slices} dataKey="amount" nameKey="category" innerRadius="62%" outerRadius="88%" paddingAngle={2} stroke="var(--surface)" strokeWidth={2}>{spending.slices.map((slice) => <Cell key={slice.category} fill={categoryColor(slice.slot)} />)}</Pie></PieChart></ResponsiveContainer>}
-                  <div className="spending-donut-center"><span>Total</span><strong>{currency.format(spending.total)}</strong></div>
+                  <div className="spending-donut-center"><span>Total</span><strong style={{ fontSize: spendingTotalFontSize }}>{spendingTotal}</strong></div>
                 </div>
                 <ul className="spending-legend">{spending.slices.map((slice) => <li key={slice.category}><button type="button" className="spending-category-action" aria-label={`View transactions for ${slice.category}`} onClick={() => { setFocusedCategories(slice.members); setSearch(""); setTransactionFilterReset((key) => key + 1); window.location.hash = "transactions"; }}><span className="spending-category"><i style={{ background: categoryColor(slice.slot) }} />{slice.category}</span><ArrowRight size={14} aria-hidden /></button><strong>{currency.format(slice.amount)}</strong><small>{Math.round(slice.share * 100)}%</small></li>)}</ul>
               </div>
