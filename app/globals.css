@@ -558,7 +558,7 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 .dashboard-chart-legend { margin-top: calc(var(--space-2) * -1); }
 .dashboard-chart-legend span + span i { background: var(--danger); }
 .spending-overview { display: grid; grid-template-columns: minmax(130px, .85fr) minmax(0, 1fr); align-items: center; gap: var(--space-3); min-width: 0; }
-.spending-donut { position: relative; width: 100%; height: 220px; min-width: 0; container-type: inline-size; }
+.spending-donut { position: relative; width: 100%; height: 220px; min-width: 0; }
 .spending-donut-ring { position: absolute; top: 50%; left: 50%; width: 68%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 16px solid; border-radius: 50%; }
 .spending-donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; }
 .spending-donut-center span { color: var(--muted); font-size: var(--text-xs); }
@@ -1102,10 +1102,10 @@ button.viz-legend-item:disabled { cursor: default; }
   .finance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .dashboard-stat { min-height: 108px; padding: 12px; border-radius: 14px; }
   .dashboard-stat:not(.dashboard-total-stat) { background: linear-gradient(145deg, var(--surface), var(--surface-alt)); }
-  .dashboard-total-stat { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px; min-height: 88px; padding: 12px 15px; }
+  .dashboard-total-stat { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 4px; min-height: 100px; padding: 12px 15px; }
   .dashboard-total-stat > div { grid-column: 1; gap: 8px; }
   .dashboard-total-stat > div > strong { font-size: 14px; }
-  .dashboard-total-stat > b { grid-column: 2; grid-row: 1 / span 2; margin: 0; font-size: clamp(23px, 6.2vw, 27px); text-align: right; white-space: nowrap; }
+  .dashboard-total-stat > b { grid-column: 1; grid-row: auto; margin: 0; font-size: clamp(23px, 6.2vw, 27px); text-align: left; white-space: nowrap; }
   .dashboard-total-stat > small { grid-column: 1; margin: 0; font-size: 11px; }
   .dashboard-stat > div { gap: 8px; }
   .dashboard-stat > div > strong { font-size: 13px; }
