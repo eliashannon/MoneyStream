@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, Info, LayoutGrid, Plus, RotateCcw } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Info, LayoutGrid, Plus, RotateCcw, Settings2, Trash2 } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { currency } from "@/lib/finance";
 import {
@@ -229,7 +229,7 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
       <div><h1>Analytics</h1><p>Understand your finances through interactive visualizations.</p></div>
       <div className="page-actions">
         <button type="button" className="button secondary small" onClick={() => setDialog({ kind: "reset" })}><RotateCcw size={15} aria-hidden /> Reset dashboard</button>
-        <button type="button" className="button primary small" onClick={() => setDialog({ kind: "add" })}><Plus size={16} aria-hidden /> Add Analytics</button>
+        <button type="button" className="button primary small" onClick={() => setDialog({ kind: "add" })}><Settings2 size={16} aria-hidden /> Edit Analytics</button>
       </div>
     </header>
 
@@ -269,18 +269,18 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
           </WidgetCard>;
         })}
       </div>
-      : <EmptyState icon={LayoutGrid} title="Your analytics workspace is empty" action={<button type="button" className="button primary small" onClick={() => setDialog({ kind: "add" })}><Plus size={16} aria-hidden /> Add Analytics</button>}>Choose the charts you want to see. You can add, remove and rearrange them at any time.</EmptyState>}
+      : <EmptyState icon={LayoutGrid} title="Your analytics workspace is empty" action={<button type="button" className="button primary small" onClick={() => setDialog({ kind: "add" })}><Settings2 size={16} aria-hidden /> Edit Analytics</button>}>Choose the charts you want to see. You can add, remove and rearrange them at any time.</EmptyState>}
 
     <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
-    {dialog?.kind === "add" && <Dialog title="Add analytics" description="Choose the charts to show on your dashboard. Each chart can appear once." size="lg" onClose={() => setDialog(null)} footer={<button type="button" className="button secondary" onClick={() => setDialog(null)}>Done</button>}>
+    {dialog?.kind === "add" && <Dialog title="Edit Analytics" description="Choose the charts to show on your dashboard. Remove charts you no longer need; your financial data is unchanged." size="lg" onClose={() => setDialog(null)} footer={<button type="button" className="button secondary" onClick={() => setDialog(null)}>Done</button>}>
       <ul className="widget-catalog">
         {WIDGET_IDS.map((id) => {
           const added = shown.some((widget) => widget.id === id);
           return <li key={id} className={added ? "added" : ""}>
             <ChartPreview id={id} />
             <div><h3>{WIDGET_INFO[id].title}</h3><p>{WIDGET_INFO[id].description}</p></div>
-            {added ? <span className="badge success plain"><Check size={12} aria-hidden /> On dashboard</span>
+            {added ? <button type="button" className="button destructive small" aria-label={`Remove ${WIDGET_INFO[id].title} from dashboard`} onClick={() => remove(id)}><Trash2 size={15} aria-hidden /> Remove</button>
               : <button type="button" className="button primary small" onClick={() => add(id)}><Plus size={15} aria-hidden /> Add to dashboard</button>}
           </li>;
         })}
@@ -293,7 +293,7 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
     </Dialog>}
 
     {dialog?.kind === "remove" && active && <Dialog title={`Remove ${WIDGET_INFO[active.id].title}?`} size="sm" onClose={() => setDialog(null)} footer={<><button type="button" className="button secondary" onClick={() => setDialog(null)}>Cancel</button><button type="button" className="button destructive" onClick={() => { remove(active.id); setDialog(null); }}>Remove chart</button></>}>
-      <p className="muted">The chart and its settings are removed from your dashboard. You can add it back from Add Analytics. Your financial data is not changed.</p>
+      <p className="muted">The chart and its settings are removed from your dashboard. You can add it back from Edit Analytics. Your financial data is not changed.</p>
     </Dialog>}
 
     {dialog?.kind === "settings" && active && <SettingsDialog widget={active} accounts={accounts} earliest={earliest} categories={spendingComparison(transactions, comparisonRanges(active.comparison)).available}

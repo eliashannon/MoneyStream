@@ -260,7 +260,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         <div className="dashboard-view" hidden={active !== "overview"}>
         <section id="overview">
           <header className="finance-intro dashboard-intro">
-            <div className="dashboard-intro-copy"><h1>Good to see you, {session.username}</h1><p>Here’s your financial picture.</p><span>Balances are manually maintained. Demo data is not connected to a bank.</span></div>
+            <div className="dashboard-intro-copy"><h1>Good to see you, {session.username}</h1><p>Here’s your financial picture.</p><span>Balances are manual; demo data isn’t bank-linked.</span></div>
             <div className="dashboard-intro-actions"><label className="dashboard-month"><CalendarDays size={17} aria-hidden /><span className="sr-only">Dashboard date range</span><select className="overview-range-select" aria-label="Dashboard date range" value={overviewRange} onChange={(event) => setOverviewRange(event.target.value as OverviewRange)}>{Object.entries(overviewRangeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><span className="local-pill dashboard-live"><i aria-hidden="true" /> Live data</span><button className="button primary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={16} aria-hidden /> Add transaction</button></div>
           </header>
           {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3, 4].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
