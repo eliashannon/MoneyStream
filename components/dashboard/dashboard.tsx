@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
-import { ArrowLeftRight, ArrowRight, ArrowUpFromLine, BarChart3, Bell, CalendarDays, CircleDollarSign, CreditCard, Download, Ellipsis, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
+import { ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpFromLine, BarChart3, Bell, CalendarDays, CircleDollarSign, CreditCard, Download, Ellipsis, Eye, EyeOff, Home, House, Landmark, LogOut, Minus, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AccountModal } from "@/components/accounts/account-modal";
 import { AccountsWorkspace } from "@/components/accounts/accounts-workspace";
@@ -16,9 +16,9 @@ import { GoalsWorkspace } from "./goals-workspace";
 import { AnalyticsWorkspace } from "@/components/analytics/analytics-workspace";
 import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
-import { availableCredit, cashFlow, creditUtilization, currency, netPosition } from "@/lib/finance";
+import { amountChange, availableCredit, cashFlow, creditUtilization, currency, netPosition } from "@/lib/finance";
 import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
-import { getOverviewRange, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
+import { getOverviewComparisonRanges, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
 import { exportBackup, replaceFinancialData, storage } from "@/lib/storage";
 import { Account, BalanceSnapshot, Budget, Goal, Session, Transaction } from "@/lib/types";
 
@@ -48,12 +48,21 @@ const moreDescriptions: Record<string, string> = {
 const labels: Record<Account["type"], string> = { credit: "Credit card", checking: "Checking", savings: "Savings", cash: "Cash", investment: "Investment", loan: "Loan", other: "Other" };
 const accountIconTone = (type: Account["type"]) => `account-icon account-icon-${type}`;
 
-function Sparkline({ values, label }: { values: number[]; label: string }) {
-  if (values.length < 2) return null;
-  const min = Math.min(...values);
-  const range = Math.max(...values) - min || 1;
-  const points = values.map((value, index) => `${2 + index * 96 / (values.length - 1)},${29 - (value - min) / range * 25}`).join(" ");
-  return <svg className="stat-sparkline" viewBox="0 0 100 32" role="img" aria-label={label}><polyline points={points} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></svg>;
+function PeriodChange({ current, previous, inverse = false }: { current: number; previous: number; inverse?: boolean }) {
+  const { amount, percentage } = amountChange(current, previous);
+  const direction = amount > 0 ? "up" : amount < 0 ? "down" : "unchanged";
+  const favorable = amount === 0 ? "neutral" : (amount > 0) !== inverse ? "positive" : "negative";
+  const Icon = direction === "up" ? ArrowUp : direction === "down" ? ArrowDown : Minus;
+  const percentLabel = percentage === null ? "New" : `${Math.abs(percentage).toFixed(1)}%`;
+  const amountLabel = amount > 0 ? `+${currency.format(amount)}` : amount < 0 ? `-${currency.format(Math.abs(amount))}` : currency.format(0);
+  const accessibleChange = amount === 0
+    ? "unchanged"
+    : `${amount > 0 ? "increased" : "decreased"} by ${currency.format(Math.abs(amount))}`;
+
+  return <div className={`dashboard-stat-change ${favorable}`} aria-label={`${percentLabel}, ${accessibleChange} compared with the prior period`}>
+    <Icon size={14} aria-hidden="true" />
+    <span>{percentLabel}</span><span aria-hidden="true">·</span><span>{amountLabel}</span>
+  </div>;
 }
 
 function SpendingDonutCenter({ total }: { total: string }) {
@@ -269,9 +278,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const chart = cashFlow(transactions, period);
   const current = cashFlow(transactions, 2);
   const change = (current[1].income - current[1].expenses) - (current[0].income - current[0].expenses);
-  const selectedDates = getOverviewRange(overviewRange);
-  const selectedTransactions = transactions.filter((item) => item.date >= selectedDates.start && item.date <= selectedDates.end);
+  const comparisonRanges = getOverviewComparisonRanges(overviewRange);
+  const selectedTransactions = transactions.filter((item) => item.date >= comparisonRanges.current.start && item.date <= comparisonRanges.current.end);
+  const previousTransactions = transactions.filter((item) => item.date >= comparisonRanges.previous.start && item.date <= comparisonRanges.previous.end);
   const selectedFlow = totals(selectedTransactions);
+  const previousFlow = totals(previousTransactions);
   const spending = spendingByCategory(selectedTransactions, categorySlots(transactions), { groupSmall: true });
   const spendingTotal = currency.format(spending.total);
   const savingsRate = selectedFlow.income ? selectedFlow.net / selectedFlow.income * 100 : 0;
@@ -302,8 +313,8 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
           </header>
           {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3, 4].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
             <div className="finance-stat dashboard-stat dashboard-total-stat"><div><span className="finance-icon" aria-hidden="true"><Wallet size={19} /></span><strong>Total balance</strong><button className="net-visibility dashboard-balance-toggle" type="button" aria-label={balanceVisible ? "Hide total balance" : "Show total balance"} aria-pressed={!balanceVisible} onClick={() => setBalanceVisible(!balanceVisible)}>{balanceVisible ? <Eye size={17} /> : <EyeOff size={17} />}</button></div><b>{balanceVisible ? currency.format(netPosition(accounts)) : "••••••"}</b><small>Net position across your accounts</small></div>
-            <a className="finance-stat dashboard-stat dashboard-spark-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(selectedFlow.income)}</b><small>{overviewRangeLabels[overviewRange]}</small><Sparkline values={chart.map((point) => point.income)} label="Income trend" /></a>
-            <a className="finance-stat dashboard-stat dashboard-spark-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(selectedFlow.expenses)}</b><small>{overviewRangeLabels[overviewRange]}</small><Sparkline values={chart.map((point) => point.expenses)} label="Expense trend" /></a>
+            <a className="finance-stat dashboard-stat dashboard-trend-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(selectedFlow.income)}</b><small>{overviewRangeLabels[overviewRange]}</small><PeriodChange current={selectedFlow.income} previous={previousFlow.income} /></a>
+            <a className="finance-stat dashboard-stat dashboard-trend-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(selectedFlow.expenses)}</b><small>{overviewRangeLabels[overviewRange]}</small><PeriodChange current={selectedFlow.expenses} previous={previousFlow.expenses} inverse /></a>
             <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><PiggyBank size={19} /></span><strong>Savings rate</strong></div><b>{savingsRate.toFixed(1)}%</b><small>{selectedFlow.income ? "Income remaining after expenses" : "Add income to calculate your rate"}</small></div>
             <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><ArrowLeftRight size={19} /></span><strong>Net cash flow</strong></div><b className={selectedFlow.net >= 0 ? "positive" : "negative"}>{currency.format(selectedFlow.net)}</b><small>{overviewRangeLabels[overviewRange]}</small></div>
           </div>}

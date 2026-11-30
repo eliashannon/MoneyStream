@@ -491,10 +491,11 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 .dashboard-stat:first-child .dashboard-balance-toggle:hover { background: rgba(255, 255, 255, .12); color: var(--on-brand); }
 .dashboard-stat .dashboard-balance-toggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: -4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); }
 .dashboard-stat .dashboard-balance-toggle:hover { background: var(--surface-alt); color: var(--accent); }
-.dashboard-spark-stat { overflow: hidden; }
-.dashboard-spark-stat small { max-width: calc(100% - 58px); }
-.stat-sparkline { position: absolute; right: 14px; bottom: 15px; width: 54px; height: 24px; color: var(--chart-income); opacity: .9; }
-.dashboard-spark-stat:nth-child(3) .stat-sparkline { color: var(--chart-expenses); }
+.dashboard-stat-change { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 7px; font-size: var(--text-xs); font-weight: 650; line-height: 1.35; }
+.dashboard-stat-change svg { flex: none; }
+.dashboard-stat-change.positive { color: var(--success); }
+.dashboard-stat-change.negative { color: var(--danger); }
+.dashboard-stat-change.neutral { color: var(--muted); }
 .dark .dashboard-stat:not(:first-child) { border-color: rgba(148, 181, 168, .14); background: linear-gradient(145deg, #102833, #0d202b); box-shadow: 0 8px 24px rgba(0, 0, 0, .14); }
 .dashboard-expense-icon { background: var(--danger-bg); color: var(--danger); }
 .finance-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--mint); color: var(--brand); }
@@ -1113,8 +1114,7 @@ button.viz-legend-item:disabled { cursor: default; }
   .dashboard-stat small { font-size: 11px; line-height: 1.35; }
   .dashboard-stat .finance-icon { width: 30px; height: 30px; }
   .dashboard-stat .finance-icon svg { width: 16px; height: 16px; }
-  .dashboard-stat .stat-sparkline { right: 12px; bottom: 12px; width: 42px; height: 20px; }
-  .dashboard-spark-stat small { max-width: calc(100% - 45px); }
+  .dashboard-stat-change { gap: 3px; margin-top: 5px; font-size: 10px; }
   .net-visibility { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -6px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--on-brand); }
   .net-visibility:hover { background: rgba(255, 255, 255, .14); }
   .dashboard-total-stat .net-visibility { width: 30px; height: 30px; margin: -4px; color: var(--on-brand-muted); }

@@ -2,6 +2,11 @@ import type { Account, CreditCardAccount, Goal, Transaction } from "./types";
 
 export const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
+export function amountChange(current: number, previous: number) {
+  const amount = current - previous;
+  return { amount, percentage: previous === 0 ? (current === 0 ? 0 : null) : amount / previous * 100 };
+}
+
 export function availableCredit(account: CreditCardAccount): number | undefined {
   return account.availableCredit ?? (account.creditLimit === undefined ? undefined : Math.max(0, account.creditLimit - account.balance));
 }
