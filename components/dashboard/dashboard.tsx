@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
-import { ArrowLeftRight, ArrowRight, ArrowUpFromLine, BarChart3, Bell, CalendarDays, CircleDollarSign, CreditCard, Download, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ArrowUpFromLine, BarChart3, Bell, CalendarDays, CircleDollarSign, CreditCard, Download, Ellipsis, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AccountModal } from "@/components/accounts/account-modal";
 import { AccountsWorkspace } from "@/components/accounts/accounts-workspace";
@@ -33,15 +33,28 @@ const nav = [
   { id: "settings", label: "Settings", icon: Settings },
 ];
 const mobileNav = [
-  { id: "overview", label: "Dashboard", icon: Home },
-  { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
+  { id: "overview", label: "Home", icon: Home },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "accounts", label: "Accounts", icon: Landmark },
-  { id: "budgets", label: "Budgets", icon: CircleDollarSign },
-  { id: "goals", label: "Goals", icon: Target },
+  { id: "more", label: "More", icon: Ellipsis },
 ];
+const morePages = nav.filter(({ id }) => ["transactions", "budgets", "goals", "settings"].includes(id));
+const moreDescriptions: Record<string, string> = {
+  transactions: "Review and manage your transactions",
+  budgets: "Plan spending by category",
+  goals: "Track progress toward your goals",
+  settings: "Manage your profile and preferences",
+};
 const labels: Record<Account["type"], string> = { credit: "Credit card", checking: "Checking", savings: "Savings", cash: "Cash", investment: "Investment", loan: "Loan", other: "Other" };
 const accountIconTone = (type: Account["type"]) => `account-icon account-icon-${type}`;
+
+function Sparkline({ values, label }: { values: number[]; label: string }) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  const range = Math.max(...values) - min || 1;
+  const points = values.map((value, index) => `${2 + index * 96 / (values.length - 1)},${29 - (value - min) / range * 25}`).join(" ");
+  return <svg className="stat-sparkline" viewBox="0 0 100 32" role="img" aria-label={label}><polyline points={points} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></svg>;
+}
 
 function subscribeToHash(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -66,8 +79,9 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const [focusedCategories, setFocusedCategories] = useState<string[]>([]);
   const [transactionFilterReset, setTransactionFilterReset] = useState(0);
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => "");
-  const active = nav.some((item) => `#${item.id}` === hash) ? hash.slice(1) : "overview";
-  const activeIndex = nav.findIndex((item) => item.id === active);
+  const active = nav.some((item) => `#${item.id}` === hash) ? hash.slice(1) : hash === "#more" ? "more" : "overview";
+  const mobileActive = ["transactions", "budgets", "goals", "settings"].includes(active) ? "more" : active;
+  const activeIndex = Math.max(0, nav.findIndex((item) => item.id === active));
   const [profile, setProfile] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [balanceVisible, setBalanceVisible] = useState(true);
@@ -75,7 +89,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const [workflowLoading, setWorkflowLoading] = useState(true);
   const menus = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { window.scrollTo(0, 0); }, []);
+  useEffect(() => {
+    const content = document.querySelector<HTMLElement>(".finance-content");
+    if (window.matchMedia("(max-width: 1023px)").matches && content) content.scrollTo(0, 0);
+    else window.scrollTo(0, 0);
+  }, [active]);
 
   // Close header menus on Escape or a click outside them.
   useEffect(() => {
@@ -245,11 +263,12 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
             <div className="dashboard-intro-copy"><h1>Good to see you, {session.username}</h1><p>Here’s your financial picture.</p><span>Balances are manually maintained. Demo data is not connected to a bank.</span></div>
             <div className="dashboard-intro-actions"><label className="dashboard-month"><CalendarDays size={17} aria-hidden /><span className="sr-only">Dashboard date range</span><select className="overview-range-select" aria-label="Dashboard date range" value={overviewRange} onChange={(event) => setOverviewRange(event.target.value as OverviewRange)}>{Object.entries(overviewRangeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><span className="local-pill dashboard-live"><i aria-hidden="true" /> Live data</span><button className="button primary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={16} aria-hidden /> Add transaction</button></div>
           </header>
-          {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
-            <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><Wallet size={19} /></span><strong>Total balance</strong><button className="net-visibility dashboard-balance-toggle" type="button" aria-label={balanceVisible ? "Hide total balance" : "Show total balance"} aria-pressed={!balanceVisible} onClick={() => setBalanceVisible(!balanceVisible)}>{balanceVisible ? <Eye size={17} /> : <EyeOff size={17} />}</button></div><b>{balanceVisible ? currency.format(netPosition(accounts)) : "••••••"}</b><small>Net position across your accounts</small></div>
-            <a className="finance-stat dashboard-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(selectedFlow.income)}</b><small>{overviewRangeLabels[overviewRange]}</small></a>
-            <a className="finance-stat dashboard-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(selectedFlow.expenses)}</b><small>{overviewRangeLabels[overviewRange]}</small></a>
+          {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3, 4].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
+            <div className="finance-stat dashboard-stat dashboard-total-stat"><div><span className="finance-icon" aria-hidden="true"><Wallet size={19} /></span><strong>Total balance</strong><button className="net-visibility dashboard-balance-toggle" type="button" aria-label={balanceVisible ? "Hide total balance" : "Show total balance"} aria-pressed={!balanceVisible} onClick={() => setBalanceVisible(!balanceVisible)}>{balanceVisible ? <Eye size={17} /> : <EyeOff size={17} />}</button></div><b>{balanceVisible ? currency.format(netPosition(accounts)) : "••••••"}</b><small>Net position across your accounts</small></div>
+            <a className="finance-stat dashboard-stat dashboard-spark-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(selectedFlow.income)}</b><small>{overviewRangeLabels[overviewRange]}</small><Sparkline values={chart.map((point) => point.income)} label="Income trend" /></a>
+            <a className="finance-stat dashboard-stat dashboard-spark-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(selectedFlow.expenses)}</b><small>{overviewRangeLabels[overviewRange]}</small><Sparkline values={chart.map((point) => point.expenses)} label="Expense trend" /></a>
             <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><PiggyBank size={19} /></span><strong>Savings rate</strong></div><b>{savingsRate.toFixed(1)}%</b><small>{selectedFlow.income ? "Income remaining after expenses" : "Add income to calculate your rate"}</small></div>
+            <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><ArrowLeftRight size={19} /></span><strong>Net cash flow</strong></div><b className={selectedFlow.net >= 0 ? "positive" : "negative"}>{currency.format(selectedFlow.net)}</b><small>{overviewRangeLabels[overviewRange]}</small></div>
           </div>}
         </section>
         <div className="finance-middle">
@@ -289,6 +308,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         <div hidden={active !== "budgets"}><BudgetsWorkspace budgets={budgets} transactions={transactions} onAdd={() => setBudgetEditor(null)} onEdit={setBudgetEditor} onDelete={(budget) => void remove("budget", budget.id, budget.category)} /></div>
         <div hidden={active !== "goals"}><GoalsWorkspace goals={goals} onAdd={() => setEditor({ kind: "goal" })} onEdit={(goal) => setEditor({ kind: "goal", value: goal })} onDelete={(goal) => void remove("goal", goal.id, goal.name)} /></div>
         <div hidden={active !== "analytics"}><AnalyticsWorkspace userId={session.userId} accounts={accounts} transactions={transactions} snapshots={snapshots} loading={loading} snapshotError={snapshotError} /></div>
+        <div hidden={active !== "more"}><section className="workspace more-workspace"><header className="page-head"><div><h1>More</h1><p>Transactions, budgets, goals, and settings.</p></div></header><nav className="more-links" aria-label="More destinations">{morePages.map(({ id, label, icon: Icon }) => <a className="more-link" key={id} href={`#${id}`}><span className="more-link-icon"><Icon size={20} aria-hidden /></span><span className="more-link-copy"><strong>{label}</strong><small>{moreDescriptions[id]}</small></span><ArrowRight size={18} aria-hidden /></a>)}</nav></section></div>
         <div hidden={active !== "settings"}>
         <section className="workspace" id="settings">
           <header className="page-head"><div><h1>Settings</h1><p>Local profile: <strong>{session.username}</strong>. Settings and records are stored in this browser.</p></div></header>
@@ -319,7 +339,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         </div>
       </main>
     </div>
-    <nav className="mobile-nav finance-mobile-nav" aria-label="Mobile navigation">{mobileNav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={active === id ? "page" : undefined}><Icon size={20} aria-hidden />{label}</a>)}</nav>
+    <nav className="mobile-nav finance-mobile-nav" aria-label="Mobile navigation">{mobileNav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={mobileActive === id ? "page" : undefined}><Icon size={20} aria-hidden />{label}</a>)}</nav>
     {accountEditor !== undefined && <AccountModal account={accountEditor ?? undefined} userId={session.userId} onClose={() => setAccountEditor(undefined)} onSave={saveAccount} />}
     {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
     {budgetEditor !== undefined && <BudgetModal budget={budgetEditor ?? undefined} userId={session.userId} suggestions={budgetSuggestions} existingCategories={budgets.filter((budget) => budget.id !== budgetEditor?.id).map((budget) => budget.category)} onClose={() => setBudgetEditor(undefined)} onSave={saveBudget} />}
