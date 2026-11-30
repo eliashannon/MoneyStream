@@ -280,12 +280,12 @@ Every page must maintain the same visual identity.
 Dashboard
 The dashboard is the primary visual centerpiece.
 It should communicate a complete financial overview through:
-Total balance.
+Total Balance.
 Income.
 Expenses.
 Savings rate.
 Cash flow.
-Spending breakdown.
+Spending Breakdown.
 Recent transactions.
 Account overview.
 Follow the layout and composition of the official PNG reference.
