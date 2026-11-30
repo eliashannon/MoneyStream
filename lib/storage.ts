@@ -1,17 +1,17 @@
 import { demoAccounts, demoActivity, demoGoals, demoTransactions, demoUser } from "./demoData";
-import { Account, ActivityEvent, BalanceSnapshot, Goal, Transaction, User } from "./types";
+import { Account, ActivityEvent, BalanceSnapshot, Budget, Goal, Transaction, User } from "./types";
 import { z } from "zod";
 
 // This adapter is the browser-only boundary to replace with a backend repository later.
 const DB_NAME = "moneystream";
-const STORES = ["users", "accounts", "activity", "transactions", "goals", "balanceSnapshots"] as const;
+const STORES = ["users", "accounts", "activity", "transactions", "goals", "budgets", "balanceSnapshots"] as const;
 type Store = (typeof STORES)[number];
 let opening: Promise<IDBDatabase> | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (!opening) {
     opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 3);
+      const request = indexedDB.open(DB_NAME, 4);
       request.onupgradeneeded = (event) => {
         const db = request.result;
         for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
@@ -110,6 +110,9 @@ export const storage = {
   goals: async (userId: string) => (await all<Goal>("goals")).filter((item) => item.userId === userId),
   saveGoal: (item: Goal) => write("goals", item),
   deleteGoal: (id: string) => write("goals", id, true),
+  budgets: async (userId: string) => (await all<Budget>("budgets")).filter((item) => item.userId === userId),
+  saveBudget: (item: Budget) => write("budgets", item),
+  deleteBudget: (id: string) => write("budgets", id, true),
   snapshots: async (userId: string) => (await all<BalanceSnapshot>("balanceSnapshots")).filter((item) => item.userId === userId).sort((a, b) => a.date.localeCompare(b.date)),
   /** Records today's balances for every account, replacing any earlier recording from the same day. */
   recordSnapshot: (userId: string, accounts: Account[], date = localDate()) => write("balanceSnapshots", {
@@ -152,17 +155,19 @@ const goalSchema = z.object({
   description: z.string().optional(), targetDate: z.iso.date().optional(), category: z.string().optional(),
   monthlyTarget: money.nonnegative().optional(), paused: z.boolean().optional(),
 });
-const backupSchema = z.object({ version: z.literal(1), accounts: z.array(accountSchema), transactions: z.array(transactionSchema), goals: z.array(goalSchema) });
+const budgetSchema = z.object({ id: z.string().min(1), userId: z.string(), category: z.string().trim().min(1), monthlyLimit: money.positive(), createdAt: z.string() });
+const backupSchema = z.object({ version: z.literal(1), accounts: z.array(accountSchema), transactions: z.array(transactionSchema), goals: z.array(goalSchema), budgets: z.array(budgetSchema).optional() });
 
 export async function exportBackup(userId: string) {
-  const [accounts, transactions, goals] = await Promise.all([storage.accounts(userId), storage.transactions(userId), storage.goals(userId)]);
-  return { version: 1 as const, accounts, transactions, goals };
+  const [accounts, transactions, goals, budgets] = await Promise.all([storage.accounts(userId), storage.transactions(userId), storage.goals(userId), storage.budgets(userId)]);
+  return { version: 1 as const, accounts, transactions, goals, budgets };
 }
 
 export async function replaceFinancialData(userId: string, input: unknown) {
   const backup = backupSchema.parse(input);
   const ids = new Set(backup.accounts.map((item) => item.id));
-  if (ids.size !== backup.accounts.length || new Set(backup.transactions.map((item) => item.id)).size !== backup.transactions.length || new Set(backup.goals.map((item) => item.id)).size !== backup.goals.length || backup.transactions.some((item) => item.accountId && !ids.has(item.accountId))) {
+  const budgets = backup.budgets ?? [];
+  if (ids.size !== backup.accounts.length || new Set(backup.transactions.map((item) => item.id)).size !== backup.transactions.length || new Set(backup.goals.map((item) => item.id)).size !== backup.goals.length || new Set(budgets.map((item) => item.id)).size !== budgets.length || backup.transactions.some((item) => item.accountId && !ids.has(item.accountId))) {
     throw new Error("Backup contains duplicate IDs or references a missing account.");
   }
   const accountIds = new Map(backup.accounts.map((item) => [item.id, crypto.randomUUID()]));
@@ -170,17 +175,18 @@ export async function replaceFinancialData(userId: string, input: unknown) {
     accounts: backup.accounts.map((item) => ({ ...item, id: accountIds.get(item.id)!, userId })),
     transactions: backup.transactions.map((item) => ({ ...item, id: crypto.randomUUID(), userId, accountId: item.accountId ? accountIds.get(item.accountId) : undefined })),
     goals: backup.goals.map((item) => ({ ...item, id: crypto.randomUUID(), userId })),
+    budgets: budgets.map((item) => ({ ...item, id: crypto.randomUUID(), userId })),
   };
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     // Balance history describes the records being replaced, so it is cleared with them.
-    const tx = db.transaction(["accounts", "transactions", "goals", "activity", "balanceSnapshots"], "readwrite");
-    for (const name of ["accounts", "transactions", "goals", "activity", "balanceSnapshots"] as const) {
+    const tx = db.transaction(["accounts", "transactions", "goals", "budgets", "activity", "balanceSnapshots"], "readwrite");
+    for (const name of ["accounts", "transactions", "goals", "budgets", "activity", "balanceSnapshots"] as const) {
       const store = tx.objectStore(name);
       const request = store.getAll();
       request.onsuccess = () => {
         for (const item of request.result as { id: string; userId: string }[]) if (item.userId === userId) store.delete(item.id);
-        if (name !== "activity" && name !== "balanceSnapshots") for (const item of records[name]) store.put(item);
+        if (name === "accounts" || name === "transactions" || name === "goals" || name === "budgets") for (const item of records[name]) store.put(item);
       };
     }
     tx.oncomplete = () => resolve();

@@ -28,6 +28,12 @@ export function GoalsWorkspace({ goals, onAdd, onEdit, onDelete }: {
       {goals.map((goal) => {
         const complete = goal.current >= goal.target;
         const status = complete ? "Completed" : goal.paused ? "Paused" : "In progress";
+        const remaining = Math.max(0, goal.target - goal.current);
+        const now = new Date();
+        const estimate = !complete && !goal.paused && goal.monthlyTarget && goal.monthlyTarget > 0
+          ? new Date(now.getFullYear(), now.getMonth() + Math.ceil(remaining / goal.monthlyTarget), 1)
+            .toLocaleDateString("en-US", { month: "long", year: "numeric" })
+          : undefined;
         return <article className="goal-workspace-card" key={goal.id} aria-labelledby={`goal-${goal.id}`}>
           <div className="finance-panel-head"><h2 id={`goal-${goal.id}`}>{goal.name}</h2><span className={`badge ${complete ? "success" : goal.paused ? "warning" : ""}`}>{status}</span></div>
           {goal.description && <p className="finance-muted">{goal.description}</p>}
@@ -35,7 +41,7 @@ export function GoalsWorkspace({ goals, onAdd, onEdit, onDelete }: {
           <p className="goal-amounts">{currency.format(goal.current)} <span>/ {currency.format(goal.target)}</span></p>
           <div className={`progress${complete ? " complete" : goal.paused ? " paused" : ""}`} role="progressbar" aria-label={`${goal.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(goal.current / goal.target * 100))}><span style={{ width: `${Math.min(100, goal.current / goal.target * 100)}%` }} /></div>
           <p className="finance-muted">{Math.round(goal.current / goal.target * 100)}% · {currency.format(Math.max(0, goal.target - goal.current))} remaining</p>
-          {(goal.targetDate || goal.monthlyTarget !== undefined) && <p className="goal-meta">{goal.targetDate && <span>Target date: {goal.targetDate}</span>}{goal.monthlyTarget !== undefined && <span>Monthly target: {currency.format(goal.monthlyTarget)}</span>}</p>}
+          {(goal.targetDate || goal.monthlyTarget !== undefined || estimate) && <p className="goal-meta">{goal.targetDate && <span>Target date: {goal.targetDate}</span>}{goal.monthlyTarget !== undefined && <span>Monthly target: {currency.format(goal.monthlyTarget)}</span>}{estimate && <span>Estimated completion: {estimate}</span>}</p>}
           <div className="record-actions"><button onClick={() => onEdit(goal)} aria-label={`Details / edit, ${goal.name}`}>Details / edit</button><button className="danger-link" onClick={() => onDelete(goal)} aria-label={`Delete ${goal.name}`}>Delete</button></div>
         </article>;
       })}

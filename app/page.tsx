@@ -10,9 +10,9 @@ export default function Home() {
 }
 
 function HomeContent() {
-  const { session, setSession, ready, dark, toggleTheme, endSession } = useClientState();
+  const { session, setSession, ready, dark, theme, setTheme, toggleTheme, endSession } = useClientState();
   if (!ready) return <div className="loading-screen" role="status"><span className="finance-brand"><BrandLogo /></span><span className="loading-line"><span className="button-spinner" aria-hidden="true" />Opening your workspace...</span></div>;
   return session
-    ? <Dashboard session={session} dark={dark} toggleTheme={toggleTheme} onSignOut={endSession} />
+    ? <Dashboard session={session} dark={dark} theme={theme} setTheme={setTheme} toggleTheme={toggleTheme} onSignOut={endSession} />
     : <AuthScreen dark={dark} toggleTheme={toggleTheme} onSignIn={setSession} />;
 }

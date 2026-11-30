@@ -1,12 +1,12 @@
 MoneyStream — Permanent Design Reference
 Primary Visual Reference
-Use the latest user-provided dashboard design image as the visual reference for the
-MoneyStream application. It establishes the intended layout, proportions, spacing,
-typography, and overall user experience; follow the navy-and-blue palette below.
+Use [NEWEST DESIGN REQUEST.png](./NEWEST%20DESIGN%20REQUEST.png) as the current visual
+reference for MoneyStream. It establishes the intended layout, proportions, spacing,
+typography, and overall user experience; follow the emerald palette below.
 Mandatory Design Requirements
 Whenever developing or modifying MoneyStream’s frontend:
-1. Refer to the latest user-provided dashboard design image when available.
-2. Maintain the established midnight-navy, blue, and white color scheme.
+1. Refer to NEWEST DESIGN REQUEST.png as the current visual reference.
+2. Maintain the established emerald, deep forest, and soft-white color scheme.
 3. Maintain consistent card styling, rounded corners, borders, and shadows.
 4. Maintain the established sidebar and navigation structure.
 5. Maintain consistent typography and financial data presentation.
@@ -16,31 +16,30 @@ Whenever developing or modifying MoneyStream’s frontend:
 9. Avoid introducing unrelated colors, layouts, or visual styles.
 10. Prioritize consistency across the entire application.
 Official Color Palette
-● Primary Navy: #071326
-● Secondary Navy: #0D1C33
-● Primary Blue: #287CFA
-● Accent Blue: #4995FF
-● Light Blue: #C8DCFF
-● Background: #F4F7FC
+● Primary Emerald: #059669
+● Secondary Green: #10B981
+● Deep Forest: #064E3B
+● Mint Accent: #D8F5E8
+● Background: #F4F8F6
 ● Card Background: #FFFFFF
-● Primary Text: #111827
-● Secondary Text: #52647E
-● Borders: #DCE5F1
-The dark theme uses #071326 for the page background, #0D1C33 for cards and surfaces,
-and #287CFA for primary actions. Preserve semantic success, warning, and danger colors.
+● Primary Text: #10251D
+● Secondary Text: #64776D
+● Borders: #E1ECE5
+The dark theme uses #06131D for the page background, #0D202B for cards, and #00D99A
+for primary actions. Preserve distinct semantic and financial-category colors.
 Design Consistency
 The dashboard reference is the source of truth for the visual direction.
 When implementing new features, preserve the established MoneyStream design system.
 Do not allow individual pages to develop inconsistent styling.
 
-Before considering frontend work complete, compare the implementation against the latest
-dashboard design image.
+Before considering frontend work complete, compare the implementation against
+NEWEST DESIGN REQUEST.png.
 The objective is to maintain one cohesive, professional financial application.
 .github/copilot-instructions.md
 MoneyStream — GitHub Copilot Instructions
 Before making any frontend changes, read:
 DESIGN-GUIDELINES.md
-Use the latest user-provided dashboard design image as the visual reference when available.
+Use NEWEST DESIGN REQUEST.png as the visual reference.
 Treat these files as the permanent design requirements for MoneyStream.
 All new pages, components, and frontend modifications must follow the established
 MoneyStream design system.

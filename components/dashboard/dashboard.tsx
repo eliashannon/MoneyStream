@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
-import { ArrowLeftRight, ArrowRight, ArrowUpFromLine, BarChart3, Bell, CalendarDays, CreditCard, Download, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ArrowUpFromLine, BarChart3, Bell, CalendarDays, CircleDollarSign, CreditCard, Download, Eye, EyeOff, Home, House, Landmark, LogOut, Moon, PiggyBank, Plus, Search, Settings, Shield, Sun, Target, Trash2, Trees, TrendingUp, Upload, Wallet, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AccountModal } from "@/components/accounts/account-modal";
 import { AccountsWorkspace } from "@/components/accounts/accounts-workspace";
+import { BudgetModal } from "@/components/budgets/budget-modal";
+import { BudgetsWorkspace } from "@/components/budgets/budgets-workspace";
 import { categoryColor } from "@/components/analytics/chart-kit";
 import { BrandLogo } from "@/components/brand-logo";
 import { RecordModal } from "./record-modal";
@@ -15,37 +17,42 @@ import { AnalyticsWorkspace } from "@/components/analytics/analytics-workspace";
 import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
 import { availableCredit, cashFlow, creditUtilization, currency, netPosition } from "@/lib/finance";
-import { categorySlots, spendingByCategory } from "@/lib/analytics";
+import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
+import { getOverviewRange, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
 import { exportBackup, replaceFinancialData, storage } from "@/lib/storage";
-import { Account, BalanceSnapshot, Goal, Session, Transaction } from "@/lib/types";
+import { Account, BalanceSnapshot, Budget, Goal, Session, Transaction } from "@/lib/types";
 
 type Editor = { kind: "goal"; value?: Goal } | { kind: "transaction"; value?: Transaction };
 const nav = [
   { id: "overview", label: "Dashboard", icon: Home },
   { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
-  { id: "accounts", label: "Accounts", icon: Landmark },
-  { id: "goals", label: "Goals", icon: Target },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "accounts", label: "Accounts", icon: Landmark },
+  { id: "budgets", label: "Budgets", icon: CircleDollarSign },
+  { id: "goals", label: "Goals", icon: Target },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 const mobileNav = [
   { id: "overview", label: "Dashboard", icon: Home },
   { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
-  { id: "accounts", label: "Accounts", icon: Landmark },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "accounts", label: "Accounts", icon: Landmark },
+  { id: "budgets", label: "Budgets", icon: CircleDollarSign },
   { id: "goals", label: "Goals", icon: Target },
 ];
 const labels: Record<Account["type"], string> = { credit: "Credit card", checking: "Checking", savings: "Savings", cash: "Cash", investment: "Investment", loan: "Loan", other: "Other" };
+const accountIconTone = (type: Account["type"]) => `account-icon account-icon-${type}`;
 
 function subscribeToHash(callback: () => void) {
   window.addEventListener("hashchange", callback);
   return () => window.removeEventListener("hashchange", callback);
 }
 
-export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: Session; dark: boolean; toggleTheme: () => void; onSignOut: () => void }) {
+export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignOut }: { session: Session; dark: boolean; theme: "system" | "light" | "dark"; setTheme: (theme: "system" | "light" | "dark") => void; toggleTheme: () => void; onSignOut: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
   const [snapshots, setSnapshots] = useState<BalanceSnapshot[]>([]);
   const [snapshotError, setSnapshotError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -53,6 +60,8 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
   const [accountEditor, setAccountEditor] = useState<Account | null | undefined>();
   const [editor, setEditor] = useState<Editor>();
   const [period, setPeriod] = useState(6);
+  const [overviewRange, setOverviewRange] = useState<OverviewRange>("month");
+  const [budgetEditor, setBudgetEditor] = useState<Budget | null | undefined>();
   const [search, setSearch] = useState("");
   const [focusedCategories, setFocusedCategories] = useState<string[]>([]);
   const [transactionFilterReset, setTransactionFilterReset] = useState(0);
@@ -92,14 +101,14 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
   }, [session.userId]);
 
   const refresh = useCallback(async () => {
-    const [nextAccounts, nextTransactions, nextGoals] = await Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId)]);
-    setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals);
+    const [nextAccounts, nextTransactions, nextGoals, nextBudgets] = await Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)]);
+    setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets);
     await syncSnapshots(nextAccounts);
   }, [session.userId, syncSnapshots]);
 
   useEffect(() => {
-    Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId)])
-      .then(async ([nextAccounts, nextTransactions, nextGoals]) => { setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); await syncSnapshots(nextAccounts); })
+    Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)])
+      .then(async ([nextAccounts, nextTransactions, nextGoals, nextBudgets]) => { setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets); await syncSnapshots(nextAccounts); })
       .catch(() => setError("Could not load local data. Check your browser storage settings."))
       .finally(() => setLoading(false));
   }, [session.userId, syncSnapshots]);
@@ -148,14 +157,23 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
     await refresh();
     setEditor(undefined);
   }
-  async function remove(kind: "account" | "transaction" | "goal", id: string, name: string) {
+  async function saveBudget(budget: Budget) {
+    if (budgets.some((item) => item.id !== budget.id && item.category.toLocaleLowerCase() === budget.category.toLocaleLowerCase())) {
+      throw new Error("A budget already exists for this category.");
+    }
+    await storage.saveBudget(budget);
+    await refresh();
+    setBudgetEditor(undefined);
+  }
+  async function remove(kind: "account" | "transaction" | "goal" | "budget", id: string, name: string) {
     const message = kind === "account"
       ? `Delete ${name}? Associated transactions will be kept but will no longer be linked to this account. This cannot be undone.`
-      : `Delete ${name}? This cannot be undone.`;
+      : `Delete ${name}${kind === "budget" ? " budget" : ""}? This cannot be undone.`;
     if (!window.confirm(message)) return;
     try {
       if (kind === "account") await storage.deleteAccount(id);
       else if (kind === "goal") await storage.deleteGoal(id);
+      else if (kind === "budget") await storage.deleteBudget(id);
       else await storage.deleteTransaction(id);
       await refresh();
     } catch { setError(`Could not delete ${name}. Please try again.`); }
@@ -177,7 +195,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
     } catch { setError("Could not import backup. Check that it is a valid MoneyStream backup."); }
   }
   async function erase() {
-    if (!window.confirm("Erase all accounts, transactions, goals, balance history, and activity for this local user? This cannot be undone.")) return;
+    if (!window.confirm("Erase all accounts, transactions, budgets, goals, balance history, and activity for this local user? This cannot be undone.")) return;
     try {
       await replaceFinancialData(session.userId, { version: 1, accounts: [], transactions: [], goals: [] });
       await refresh();
@@ -187,8 +205,8 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
     if (!window.confirm("Erase ALL local profiles, passwords, accounts, transactions, goals, and activity in this browser? The demo profile will also be removed. This cannot be undone.")) return;
     try {
       await storage.clearAll();
-      if (dark) toggleTheme();
       localStorage.removeItem("moneystream-theme");
+      setTheme("system");
       clearSavedLayouts();
       onSignOut();
     } catch { setError("Could not erase all local data."); }
@@ -197,10 +215,12 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
   const chart = cashFlow(transactions, period);
   const current = cashFlow(transactions, 2);
   const change = (current[1].income - current[1].expenses) - (current[0].income - current[0].expenses);
-  const monthFlow = current[1];
-  const monthKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
-  const spending = spendingByCategory(transactions.filter((item) => item.date.startsWith(monthKey)), categorySlots(transactions), { groupSmall: true });
-  const savingsRate = monthFlow.income ? (monthFlow.income - monthFlow.expenses) / monthFlow.income * 100 : 0;
+  const selectedDates = getOverviewRange(overviewRange);
+  const selectedTransactions = transactions.filter((item) => item.date >= selectedDates.start && item.date <= selectedDates.end);
+  const selectedFlow = totals(selectedTransactions);
+  const spending = spendingByCategory(selectedTransactions, categorySlots(transactions), { groupSmall: true });
+  const savingsRate = selectedFlow.income ? selectedFlow.net / selectedFlow.income * 100 : 0;
+  const budgetSuggestions = [...new Set(transactions.filter((item) => item.type === "expense").map((item) => item.category.trim()).filter(Boolean))].sort();
 
   return <div className="app-shell finance-shell">
     <aside className="sidebar">
@@ -223,20 +243,20 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
         <section id="overview">
           <header className="finance-intro dashboard-intro">
             <div className="dashboard-intro-copy"><h1>Good to see you, {session.username}</h1><p>Here’s your financial picture.</p><span>Balances are manually maintained. Demo data is not connected to a bank.</span></div>
-            <div className="dashboard-intro-actions"><span className="dashboard-month"><CalendarDays size={17} aria-hidden />This month</span><button className="button primary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={16} aria-hidden /> Add transaction</button></div>
+            <div className="dashboard-intro-actions"><label className="dashboard-month"><CalendarDays size={17} aria-hidden /><span className="sr-only">Dashboard date range</span><select className="overview-range-select" aria-label="Dashboard date range" value={overviewRange} onChange={(event) => setOverviewRange(event.target.value as OverviewRange)}>{Object.entries(overviewRangeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><span className="local-pill dashboard-live"><i aria-hidden="true" /> Live data</span><button className="button primary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={16} aria-hidden /> Add transaction</button></div>
           </header>
           {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
             <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><Wallet size={19} /></span><strong>Total balance</strong><button className="net-visibility dashboard-balance-toggle" type="button" aria-label={balanceVisible ? "Hide total balance" : "Show total balance"} aria-pressed={!balanceVisible} onClick={() => setBalanceVisible(!balanceVisible)}>{balanceVisible ? <Eye size={17} /> : <EyeOff size={17} />}</button></div><b>{balanceVisible ? currency.format(netPosition(accounts)) : "••••••"}</b><small>Net position across your accounts</small></div>
-            <a className="finance-stat dashboard-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(monthFlow.income)}</b><small>This month</small></a>
-            <a className="finance-stat dashboard-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(monthFlow.expenses)}</b><small>This month</small></a>
-            <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><PiggyBank size={19} /></span><strong>Savings rate</strong></div><b>{savingsRate.toFixed(1)}%</b><small>{monthFlow.income ? "Income remaining after expenses" : "Add income to calculate your rate"}</small></div>
+            <a className="finance-stat dashboard-stat" href="#transactions"><div><span className="finance-icon" aria-hidden="true"><TrendingUp size={19} /></span><strong>Income</strong></div><b>{currency.format(selectedFlow.income)}</b><small>{overviewRangeLabels[overviewRange]}</small></a>
+            <a className="finance-stat dashboard-stat" href="#transactions"><div><span className="finance-icon dashboard-expense-icon" aria-hidden="true"><ArrowUpFromLine size={19} /></span><strong>Expenses</strong></div><b>{currency.format(selectedFlow.expenses)}</b><small>{overviewRangeLabels[overviewRange]}</small></a>
+            <div className="finance-stat dashboard-stat"><div><span className="finance-icon" aria-hidden="true"><PiggyBank size={19} /></span><strong>Savings rate</strong></div><b>{savingsRate.toFixed(1)}%</b><small>{selectedFlow.income ? "Income remaining after expenses" : "Add income to calculate your rate"}</small></div>
           </div>}
         </section>
         <div className="finance-middle">
           <p className="sr-only">Cash flow by month: {chart.map((point) => `${point.name}: income ${currency.format(point.income)}, expenses ${currency.format(point.expenses)}.`).join(" ")}</p>
           <section className="finance-panel dashboard-cash-flow"><div className="finance-panel-head"><div><h2><BarChart3 size={20} aria-hidden /> Cash Flow</h2><p className="panel-sub">Track your income and spending over time.</p></div><div className="periods" role="group" aria-label="Cash flow period">{[1, 3, 6, 12].map((n) => <button key={n} className={period === n ? "active" : ""} aria-pressed={period === n} onClick={() => setPeriod(n)}>{n === 12 ? "1Y" : `${n}M`}</button>)}</div></div><div className="chart-legend dashboard-chart-legend"><span><i /> Income</span><span><i /> Expenses</span></div><div className="finance-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{ top: 10, right: 5, left: 0, bottom: 0 }}><defs><linearGradient id="dashboard-income-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart-income)" stopOpacity={0.24} /><stop offset="95%" stopColor="var(--chart-income)" stopOpacity={0.02} /></linearGradient><linearGradient id="dashboard-expense-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--danger)" stopOpacity={0.14} /><stop offset="95%" stopColor="var(--danger)" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid vertical={false} stroke="var(--chart-grid)" /><XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} /><YAxis width={55} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--chart-label)" }} tickFormatter={(value: number) => `$${value >= 1000 ? `${value / 1000}k` : value}`} /><ChartTooltip formatter={(value) => currency.format(Number(value))} /><Area type="monotone" dataKey="income" name="Income" stroke="var(--chart-income)" fill="url(#dashboard-income-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /><Area type="monotone" dataKey="expenses" name="Expenses" stroke="var(--danger)" fill="url(#dashboard-expense-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div><p className="finance-muted">Transfers and card payments are excluded from cash flow.</p></section>
           <section className="finance-panel dashboard-spending">
-            <div className="finance-panel-head"><div><h2><CreditCard size={20} aria-hidden /> Spending breakdown</h2><p className="panel-sub">Where your money goes this month.</p></div></div>
+            <div className="finance-panel-head"><div><h2><CreditCard size={20} aria-hidden /> Spending breakdown</h2><p className="panel-sub">Where your money goes · {overviewRangeLabels[overviewRange].toLocaleLowerCase()}.</p></div></div>
             {spending.slices.length ? (
               <div className="spending-overview">
                 <div className="spending-donut" aria-hidden="true">
@@ -247,12 +267,12 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
                 </div>
                 <ul className="spending-legend">{spending.slices.map((slice) => <li key={slice.category}><button type="button" className="spending-category-action" aria-label={`View transactions for ${slice.category}`} onClick={() => { setFocusedCategories(slice.members); setSearch(""); setTransactionFilterReset((key) => key + 1); window.location.hash = "transactions"; }}><span className="spending-category"><i style={{ background: categoryColor(slice.slot) }} />{slice.category}</span><ArrowRight size={14} aria-hidden /></button><strong>{currency.format(slice.amount)}</strong><small>{Math.round(slice.share * 100)}%</small></li>)}</ul>
               </div>
-            ) : <p className="spending-empty">No expenses recorded this month.</p>}
+            ) : <p className="spending-empty">No expenses recorded for {overviewRangeLabels[overviewRange].toLocaleLowerCase()}.</p>}
           </section>
         </div>
         <div className="finance-bottom">
           <section className="finance-panel"><div className="finance-panel-head"><h2><ArrowLeftRight size={20} aria-hidden /> Recent Transactions</h2><a className="text-button" href="#transactions">View all <ArrowRight size={14} aria-hidden /></a></div>{recent.length ? recent.map((item) => <TransactionRow key={item.id} item={item} onEdit={() => setEditor({ kind: "transaction", value: item })} />) : <EmptyState compact icon={ArrowLeftRight} title="No transactions yet" action={<button className="button secondary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={15} aria-hidden /> Add transaction</button>} />}</section>
-          <section className="finance-panel"><div className="finance-panel-head"><h2><Wallet size={20} aria-hidden /> Your Accounts</h2><div className="account-heading-actions"><a className="text-button" href="#accounts">View all</a><button className="text-button" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add</button></div></div>{accounts.length ? accounts.slice(0, 4).map((account) => <div className="finance-row" key={account.id}><div className="finance-icon" aria-hidden="true">{account.type === "credit" ? <CreditCard size={18} /> : account.type === "savings" ? <PiggyBank size={18} /> : <Landmark size={18} />}</div><div className="row-body"><strong>{account.name}</strong><small>{labels[account.type]} · {account.institution}</small>{account.type === "credit" && <small>Statement {currency.format(account.statementBalance)} · Remaining {currency.format(Math.max(0, account.statementBalance - (account.paymentsTowardStatement ?? 0)))}{account.dueDate ? ` · Due ${account.dueDate}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}</small>}<div className="record-actions"><button onClick={() => setAccountEditor(account)} aria-label={`Edit / details, ${account.name}`}>Edit / details</button><button className="danger-link" onClick={() => remove("account", account.id, account.name)} aria-label={`Delete ${account.name}`}>Delete</button></div></div><strong>{currency.format(account.balance)}</strong></div>) : <EmptyState compact icon={Wallet} title="No accounts yet" action={<button className="button secondary small" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add account</button>}>Add one to get started.</EmptyState>}</section>
+          <section className="finance-panel"><div className="finance-panel-head"><h2><Wallet size={20} aria-hidden /> Your Accounts</h2><div className="account-heading-actions"><a className="text-button" href="#accounts">View all</a><button className="text-button" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add</button></div></div>{accounts.length ? accounts.slice(0, 4).map((account) => <div className="finance-row" key={account.id}><div className={`finance-icon ${accountIconTone(account.type)}`} aria-hidden="true">{account.type === "credit" ? <CreditCard size={18} /> : account.type === "savings" ? <PiggyBank size={18} /> : <Landmark size={18} />}</div><div className="row-body"><strong>{account.name}</strong><small>{labels[account.type]} · {account.institution}</small>{account.type === "credit" && <small>Statement {currency.format(account.statementBalance)} · Remaining {currency.format(Math.max(0, account.statementBalance - (account.paymentsTowardStatement ?? 0)))}{account.dueDate ? ` · Due ${account.dueDate}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}</small>}<div className="record-actions"><button onClick={() => setAccountEditor(account)} aria-label={`Edit / details, ${account.name}`}>Edit / details</button><button className="danger-link" onClick={() => remove("account", account.id, account.name)} aria-label={`Delete ${account.name}`}>Delete</button></div></div><strong>{currency.format(account.balance)}</strong></div>) : <EmptyState compact icon={Wallet} title="No accounts yet" action={<button className="button secondary small" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add account</button>}>Add one to get started.</EmptyState>}</section>
         </div>
         <div className="finance-after">
           <section className="finance-panel dashboard-goals"><div className="finance-panel-head"><h2><Target size={20} aria-hidden /> Your Goals</h2><div className="account-heading-actions"><a className="text-button" href="#goals">View all <ArrowRight size={14} aria-hidden /></a><button className="text-button" onClick={() => setEditor({ kind: "goal" })}><Plus size={15} aria-hidden /> Add goal</button></div></div><div className="goal-list">{goals.length ? goals.map((goal) => {
@@ -266,6 +286,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
         </div>
         <div hidden={active !== "transactions"}><Transactions key={transactionFilterReset} transactions={transactions} accounts={accounts} userId={session.userId} search={search} setSearch={setSearch} focusedCategories={focusedCategories} setFocusedCategories={setFocusedCategories} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onImport={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
         <div hidden={active !== "accounts"}><AccountsWorkspace accounts={accounts} onAdd={() => setAccountEditor(null)} onEdit={setAccountEditor} onDelete={(account) => void remove("account", account.id, account.name)} /></div>
+        <div hidden={active !== "budgets"}><BudgetsWorkspace budgets={budgets} transactions={transactions} onAdd={() => setBudgetEditor(null)} onEdit={setBudgetEditor} onDelete={(budget) => void remove("budget", budget.id, budget.category)} /></div>
         <div hidden={active !== "goals"}><GoalsWorkspace goals={goals} onAdd={() => setEditor({ kind: "goal" })} onEdit={(goal) => setEditor({ kind: "goal", value: goal })} onDelete={(goal) => void remove("goal", goal.id, goal.name)} /></div>
         <div hidden={active !== "analytics"}><AnalyticsWorkspace userId={session.userId} accounts={accounts} transactions={transactions} snapshots={snapshots} loading={loading} snapshotError={snapshotError} /></div>
         <div hidden={active !== "settings"}>
@@ -275,7 +296,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
           <section className="settings-group" aria-labelledby="settings-appearance">
             <h2 id="settings-appearance">Appearance</h2>
             <p className="finance-muted">Theme changes apply immediately across MoneyStream.</p>
-            <div className="settings-actions" role="group" aria-label="Theme"><button className="button secondary small" aria-pressed={!dark} onClick={() => { if (dark) toggleTheme(); }}><Sun size={16} aria-hidden /> Light</button><button className="button secondary small" aria-pressed={dark} onClick={() => { if (!dark) toggleTheme(); }}><Moon size={16} aria-hidden /> Dark</button></div>
+            <div className="settings-actions" role="group" aria-label="Theme"><button className="button secondary small" aria-pressed={theme === "system"} onClick={() => setTheme("system")}><Settings size={16} aria-hidden /> System</button><button className="button secondary small" aria-pressed={theme === "light"} onClick={() => setTheme("light")}><Sun size={16} aria-hidden /> Light</button><button className="button secondary small" aria-pressed={theme === "dark"} onClick={() => setTheme("dark")}><Moon size={16} aria-hidden /> Dark</button></div>
           </section>
           <section className="settings-group" aria-labelledby="settings-session">
             <h2 id="settings-session">Session</h2>
@@ -284,7 +305,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
           </section>
           <section className="settings-group wide-row" aria-labelledby="settings-data">
             <h2 id="settings-data">Data and privacy</h2>
-            <p className="finance-muted">This prototype stores data in your browser without encryption. Do not enter bank credentials or sensitive financial information. Backups contain financial data in plain text. Import replaces this profile&apos;s accounts, transactions and goals, and clears its balance history.</p>
+            <p className="finance-muted">This prototype stores data in your browser without encryption. Do not enter bank credentials or sensitive financial information. Backups contain financial data in plain text. Import replaces this profile&apos;s accounts, transactions, budgets and goals, and clears its balance history.</p>
             <div className="settings-actions"><button className="button secondary" onClick={download}><Download size={16} aria-hidden /> Export backup</button><label className="button secondary"><Upload size={16} aria-hidden /> Import backup<input className="sr-only" type="file" accept="application/json,.json" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label></div>
           </section>
           <section className="settings-group danger-zone wide-row" aria-labelledby="settings-danger">
@@ -301,6 +322,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
     <nav className="mobile-nav finance-mobile-nav" aria-label="Mobile navigation">{mobileNav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={active === id ? "page" : undefined}><Icon size={20} aria-hidden />{label}</a>)}</nav>
     {accountEditor !== undefined && <AccountModal account={accountEditor ?? undefined} userId={session.userId} onClose={() => setAccountEditor(undefined)} onSave={saveAccount} />}
     {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
+    {budgetEditor !== undefined && <BudgetModal budget={budgetEditor ?? undefined} userId={session.userId} suggestions={budgetSuggestions} existingCategories={budgets.filter((budget) => budget.id !== budgetEditor?.id).map((budget) => budget.category)} onClose={() => setBudgetEditor(undefined)} onSave={saveBudget} />}
   </div>;
 }
 

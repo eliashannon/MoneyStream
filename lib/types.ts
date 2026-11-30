@@ -93,3 +93,11 @@ export interface Goal {
   monthlyTarget?: number;
   paused?: boolean;
 }
+
+export interface Budget {
+  id: string;
+  userId: string;
+  category: string;
+  monthlyLimit: number;
+  createdAt: string;
+}
