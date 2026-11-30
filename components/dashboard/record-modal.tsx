@@ -16,11 +16,17 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
     return () => node?.close();
   }, []);
+
+  function requestClose() {
+    if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+    onClose();
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,9 +49,9 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
     finally { setSaving(false); }
   }
 
-  return <dialog ref={dialog} className="modal" onCancel={(event) => { event.preventDefault(); onClose(); }} aria-labelledby="record-title">
-    <div className="modal-head"><div><h2 id="record-title">{record.value ? "Edit" : "Add"} {record.kind}</h2><p className="muted">Saved locally in this browser.</p></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
-    <form onSubmit={submit}>
+  return <dialog ref={dialog} className="modal" onCancel={(event) => { event.preventDefault(); requestClose(); }} aria-labelledby="record-title">
+    <div className="modal-head"><div><h2 id="record-title">{record.value ? "Edit" : "Add"} {record.kind}</h2><p className="muted">Saved locally in this browser.</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close"><X size={20} /></button></div>
+    <form onSubmit={submit} onChange={() => setDirty(true)}>
       <div className="form-grid">
         <div className="full"><label className="field-label" htmlFor="record-name">{record.kind === "goal" ? "Goal name" : "Description"}</label><input className="input" id="record-name" name="name" required defaultValue={record.kind === "goal" ? record.value?.name : record.value?.description} /></div>
         <div><label className="field-label" htmlFor="record-amount">{record.kind === "goal" ? "Current amount" : "Amount"}</label><input className="input" id="record-amount" name="amount" type="number" min="0" step="0.01" required defaultValue={record.kind === "goal" ? record.value?.current : record.value?.amount} /></div>
@@ -68,7 +74,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
         </>}
       </div>
       {error && <div role="alert" className="alert">{error}</div>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving...</> : "Save"}</button></div>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={requestClose}>Cancel</button><button className="button primary" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving...</> : "Save"}</button></div>
     </form>
   </dialog>;
 }

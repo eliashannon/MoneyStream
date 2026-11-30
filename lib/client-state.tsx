@@ -22,7 +22,7 @@ export function ClientStateProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     const saved = localStorage.getItem("moneystream-theme");
-    const isDark = saved === "dark";
+    const isDark = saved !== "light";
     document.documentElement.classList.toggle("dark", isDark);
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/MoneyStream/sw.js", { scope: "/MoneyStream/" }).catch((error) => console.error("Offline support could not be enabled:", error));

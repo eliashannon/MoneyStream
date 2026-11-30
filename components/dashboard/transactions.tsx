@@ -12,12 +12,14 @@ const initialFilters: Omit<TransactionFilters, "search"> = {
   accountId: "", accountType: "", type: "", category: "", status: "", recurring: "", startDate: "", endDate: "", minAmount: "", maxAmount: "", sort: "newest",
 };
 
-export function Transactions({ transactions, accounts, userId, search, setSearch, onAdd, onEdit, onDelete, onImport }: {
+export function Transactions({ transactions, accounts, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onImport }: {
   transactions: Transaction[];
   accounts: Account[];
   userId: string;
   search: string;
   setSearch: (value: string) => void;
+  focusedCategories: string[];
+  setFocusedCategories: (value: string[]) => void;
   onAdd: () => void;
   onEdit: (item: Transaction) => void;
   onDelete: (item: Transaction) => void;
@@ -30,7 +32,12 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   const [csvMessage, setCsvMessage] = useState("");
   const [csvError, setCsvError] = useState("");
   const [importing, setImporting] = useState(false);
-  const filtered = useMemo(() => filterTransactions(transactions, accounts, { ...filters, search }), [transactions, accounts, filters, search]);
+  const filtered = useMemo(() => {
+    const matches = filterTransactions(transactions, accounts, { ...filters, category: focusedCategories.length ? "" : filters.category, search });
+    if (!focusedCategories.length) return matches;
+    const categories = new Set(focusedCategories);
+    return matches.filter((item) => categories.has(item.category.trim() || "Uncategorized"));
+  }, [transactions, accounts, filters, search, focusedCategories]);
   const summary = transactionSummary(filtered);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -66,9 +73,9 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
     } finally { setImporting(false); }
   }
 
-  function clearFilters() { setFilters(initialFilters); setDatePreset("all"); setSearch(""); setPage(1); }
+  function clearFilters() { setFilters(initialFilters); setDatePreset("all"); setSearch(""); setFocusedCategories([]); setPage(1); }
   const moreFilters = (["accountType", "category", "status", "recurring", "minAmount", "maxAmount"] as const).filter((key) => filters[key] !== "").length + (datePreset === "custom" ? (["startDate", "endDate"] as const).filter((key) => filters[key] !== "").length : 0);
-  const anyFilter = search.trim() !== "" || moreFilters > 0 || filters.accountId !== "" || filters.type !== "" || datePreset !== "all";
+  const anyFilter = search.trim() !== "" || moreFilters > 0 || filters.accountId !== "" || filters.type !== "" || datePreset !== "all" || focusedCategories.length > 0;
 
   return <section className="workspace" id="transactions">
     <header className="page-head">
@@ -96,7 +103,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
         <summary><SlidersHorizontal size={16} aria-hidden /> More filters{moreFilters > 0 && <span className="filter-count" aria-label={`${moreFilters} active`}>{moreFilters}</span>}<ChevronDown size={16} aria-hidden /></summary>
         <div className="transaction-filters">
           <label>Account type<select className="input" value={filters.accountType} onChange={(event) => update("accountType", event.target.value)}><option value="">All account types</option><option value="checking">Checking</option><option value="savings">Savings</option><option value="credit">Credit cards</option></select></label>
-          <label>Category<select className="input" value={filters.category} onChange={(event) => update("category", event.target.value)}><option value="">All categories</option>{categories.map((category) => <option value={category} key={category}>{category}</option>)}</select></label>
+          <label>Category<select className="input" value={filters.category} onChange={(event) => { setFocusedCategories([]); update("category", event.target.value); }}><option value="">All categories</option>{categories.map((category) => <option value={category} key={category}>{category}</option>)}</select></label>
           <label>Status<select className="input" value={filters.status} onChange={(event) => update("status", event.target.value)}><option value="">All statuses</option><option value="posted">Posted</option><option value="pending">Pending</option><option value="unknown">Not recorded</option></select></label>
           <label>Recurring<select className="input" value={filters.recurring} onChange={(event) => update("recurring", event.target.value)}><option value="">All transactions</option><option value="yes">Recurring</option><option value="no">Not marked recurring</option></select></label>
           <label>From<input className="input" type="date" value={filters.startDate} aria-invalid={dateError || undefined} onChange={(event) => { setDatePreset("custom"); update("startDate", event.target.value); }} /></label>
@@ -105,6 +112,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
           <label>Maximum amount<input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={filters.maxAmount} aria-invalid={amountError || undefined} onChange={(event) => update("maxAmount", event.target.value)} /></label>
         </div>
       </details>
+      {focusedCategories.length > 0 && <p className="category-focus" role="status">Spending categories: {focusedCategories.join(", ")}</p>}
       {(dateError || amountError) && <div className="validation-list">
         {dateError && <p role="alert" className="field-error">The start date must not be after the end date.</p>}
         {amountError && <p role="alert" className="field-error">The minimum amount must not exceed the maximum amount.</p>}

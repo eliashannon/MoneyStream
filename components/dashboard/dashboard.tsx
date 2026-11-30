@@ -54,6 +54,8 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
   const [editor, setEditor] = useState<Editor>();
   const [period, setPeriod] = useState(6);
   const [search, setSearch] = useState("");
+  const [focusedCategories, setFocusedCategories] = useState<string[]>([]);
+  const [transactionFilterReset, setTransactionFilterReset] = useState(0);
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => "");
   const active = nav.some((item) => `#${item.id}` === hash) ? hash.slice(1) : "overview";
   const activeIndex = nav.findIndex((item) => item.id === active);
@@ -243,7 +245,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
                     : <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={spending.slices} dataKey="amount" nameKey="category" innerRadius="62%" outerRadius="88%" paddingAngle={2} stroke="var(--surface)" strokeWidth={2}>{spending.slices.map((slice) => <Cell key={slice.category} fill={categoryColor(slice.slot)} />)}</Pie></PieChart></ResponsiveContainer>}
                   <div className="spending-donut-center"><span>Total</span><strong>{currency.format(spending.total)}</strong></div>
                 </div>
-                <ul className="spending-legend">{spending.slices.map((slice) => <li key={slice.category}><span className="spending-category"><i style={{ background: categoryColor(slice.slot) }} />{slice.category}</span><strong>{currency.format(slice.amount)}</strong><small>{Math.round(slice.share * 100)}%</small></li>)}</ul>
+                <ul className="spending-legend">{spending.slices.map((slice) => <li key={slice.category}><button type="button" className="spending-category-action" aria-label={`View transactions for ${slice.category}`} onClick={() => { setFocusedCategories(slice.members); setSearch(""); setTransactionFilterReset((key) => key + 1); window.location.hash = "transactions"; }}><span className="spending-category"><i style={{ background: categoryColor(slice.slot) }} />{slice.category}</span><ArrowRight size={14} aria-hidden /></button><strong>{currency.format(slice.amount)}</strong><small>{Math.round(slice.share * 100)}%</small></li>)}</ul>
               </div>
             ) : <p className="spending-empty">No expenses recorded this month.</p>}
           </section>
@@ -262,7 +264,7 @@ export function Dashboard({ session, dark, toggleTheme, onSignOut }: { session: 
           <section className="finance-panel insight"><TrendingUp size={22} aria-hidden /><h2>Your cash flow</h2><p>{change >= 0 ? "Net cash flow is up" : "Net cash flow is down"} {currency.format(Math.abs(change))} compared with last month.</p><a className="button primary small" href="#analytics">View Details <ArrowRight size={15} aria-hidden /></a></section>
         </div>
         </div>
-        <div hidden={active !== "transactions"}><Transactions transactions={transactions} accounts={accounts} userId={session.userId} search={search} setSearch={setSearch} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onImport={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
+        <div hidden={active !== "transactions"}><Transactions key={transactionFilterReset} transactions={transactions} accounts={accounts} userId={session.userId} search={search} setSearch={setSearch} focusedCategories={focusedCategories} setFocusedCategories={setFocusedCategories} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onImport={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
         <div hidden={active !== "accounts"}><AccountsWorkspace accounts={accounts} onAdd={() => setAccountEditor(null)} onEdit={setAccountEditor} onDelete={(account) => void remove("account", account.id, account.name)} /></div>
         <div hidden={active !== "goals"}><GoalsWorkspace goals={goals} onAdd={() => setEditor({ kind: "goal" })} onEdit={(goal) => setEditor({ kind: "goal", value: goal })} onDelete={(goal) => void remove("goal", goal.id, goal.name)} /></div>
         <div hidden={active !== "analytics"}><AnalyticsWorkspace userId={session.userId} accounts={accounts} transactions={transactions} snapshots={snapshots} loading={loading} snapshotError={snapshotError} /></div>

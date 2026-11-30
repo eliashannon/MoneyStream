@@ -34,7 +34,7 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const credit = account?.type === "credit" ? account : undefined;
-  const { register, handleSubmit, control, formState: { errors } } = useForm<Fields>({
+  const { register, handleSubmit, control, formState: { errors, isDirty } } = useForm<Fields>({
     resolver: zodResolver(schema),
     defaultValues: {
       type: account?.type ?? "credit", name: account?.name ?? "", institution: account?.institution ?? "",
@@ -46,6 +46,10 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
     },
   });
   const type = useWatch({ control, name: "type" });
+  function requestClose() {
+    if (isDirty && !window.confirm("Discard your unsaved account changes?")) return;
+    onClose();
+  }
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
@@ -62,8 +66,8 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
     finally { setSaving(false); }
   }
 
-  return <dialog ref={dialog} className="modal" onCancel={(event) => { event.preventDefault(); onClose(); }} aria-labelledby="modal-title">
-    <div className="modal-head"><div><div className="form-kicker">YOUR ACCOUNTS</div><h2 id="modal-title">{account ? "Edit account" : "Add an account"}</h2><p className="muted">Details are saved only in this browser.</p></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+  return <dialog ref={dialog} className="modal" onCancel={(event) => { event.preventDefault(); requestClose(); }} aria-labelledby="modal-title">
+    <div className="modal-head"><div><div className="form-kicker">YOUR ACCOUNTS</div><h2 id="modal-title">{account ? "Edit account" : "Add an account"}</h2><p className="muted">Details are saved only in this browser.</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close"><X size={20} /></button></div>
     <form onSubmit={handleSubmit(submit)} noValidate>
       <div className="form-grid">
         <div className="full"><label className="field-label" htmlFor="type">Account type</label><select id="type" className="input" {...register("type")}><option value="credit">Credit card</option><option value="checking">Checking</option><option value="savings">Savings</option><option value="cash">Cash</option><option value="investment">Investment</option><option value="loan">Loan</option><option value="other">Other asset</option></select></div>
@@ -84,7 +88,7 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
         <label className="check-row full"><input type="checkbox" {...register("includeInNetWorth")} /> Include in net position</label>
       </div>
       {error && <div role="alert" className="alert">{error}</div>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving...</> : "Save account"}</button></div>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={requestClose}>Cancel</button><button className="button primary" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving...</> : "Save account"}</button></div>
     </form>
   </dialog>;
 }
