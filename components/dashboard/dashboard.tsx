@@ -58,7 +58,6 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
 
 function SpendingDonutCenter({ total }: { total: string }) {
   const centerRef = useRef<HTMLDivElement>(null);
-  const [fontSize, setFontSize] = useState(8);
 
   useEffect(() => {
     const center = centerRef.current;
@@ -68,11 +67,14 @@ function SpendingDonutCenter({ total }: { total: string }) {
 
     const fitAmount = () => {
       if (!container.clientWidth) return;
-      amount.style.fontSize = "18px";
-      const textWidth = amount.scrollWidth;
+      const maxFontSize = 14;
+      amount.style.fontSize = `${maxFontSize}px`;
+      const range = document.createRange();
+      range.selectNodeContents(amount);
+      const textWidth = range.getBoundingClientRect().width;
       if (!textWidth) return;
-      const availableWidth = container.clientWidth * 0.55;
-      setFontSize(Math.min(18, 18 * availableWidth / textWidth));
+      const availableWidth = container.clientWidth * 0.38;
+      amount.style.fontSize = `${Math.min(maxFontSize, maxFontSize * availableWidth / textWidth)}px`;
     };
 
     if (typeof ResizeObserver === "undefined") {
@@ -87,7 +89,7 @@ function SpendingDonutCenter({ total }: { total: string }) {
     return () => observer.disconnect();
   }, [total]);
 
-  return <div ref={centerRef} className="spending-donut-center"><span>Total</span><strong style={{ fontSize }}>{total}</strong></div>;
+  return <div ref={centerRef} className="spending-donut-center"><span>Total</span><strong>{total}</strong></div>;
 }
 
 function subscribeToHash(callback: () => void) {

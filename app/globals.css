@@ -562,7 +562,7 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 .spending-donut-ring { position: absolute; top: 50%; left: 50%; width: 68%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 16px solid; border-radius: 50%; }
 .spending-donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; }
 .spending-donut-center span { color: var(--muted); font-size: var(--text-xs); }
-.spending-donut-center strong { max-width: 55%; font-weight: 750; letter-spacing: -.03em; text-align: center; white-space: nowrap; }
+.spending-donut-center strong { max-width: 55%; font-size: 10px; font-weight: 750; letter-spacing: -.03em; text-align: center; white-space: nowrap; }
 .spending-legend { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .spending-legend li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
 .spending-legend li:first-child { border-top: 0; }
