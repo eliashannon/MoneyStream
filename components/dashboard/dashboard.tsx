@@ -139,9 +139,13 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const [focusedCategories, setFocusedCategories] = useState<string[]>([]);
   const [transactionFilterReset, setTransactionFilterReset] = useState(0);
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => "");
-  const active = nav.some((item) => `#${item.id}` === hash) ? hash.slice(1) : hash === "#more" ? "more" : "overview";
-  const mobileActive = ["transactions", "budgets", "goals", "settings"].includes(active) ? "more" : active;
-  const activeIndex = Math.max(0, nav.findIndex((item) => item.id === active));
+  const active = nav.some((item) => `#${item.id}` === hash)
+    ? hash.slice(1)
+    : hash === "#demo-account-manager"
+      ? "demo-account-manager"
+      : hash === "#more" ? "more" : "overview";
+  const mobileActive = ["transactions", "budgets", "goals", "settings", "demo-account-manager"].includes(active) ? "more" : active;
+  const activeIndex = Math.max(0, nav.findIndex((item) => item.id === (active === "demo-account-manager" ? "settings" : active)));
   const [profile, setProfile] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [balanceVisible, setBalanceVisible] = useState(true);
@@ -354,7 +358,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
       <a className="finance-brand" href="#overview"><BrandLogo /></a>
       <nav className="side-nav finance-nav" aria-label="Main navigation">
         <span className="finance-nav-indicator" aria-hidden="true" style={{ transform: `translateY(${activeIndex * 52}px)` }} />
-        {nav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={active === id ? "page" : undefined} className={active === id ? "selected" : ""}><Icon size={19} aria-hidden />{label}</a>)}
+        {nav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={active === id || (active === "demo-account-manager" && id === "settings") ? "page" : undefined} className={active === id || (active === "demo-account-manager" && id === "settings") ? "selected" : ""}><Icon size={19} aria-hidden />{label}</a>)}
       </nav>
       <div className="sidebar-bottom"><div className="goal-promo"><TrendingUp size={26} aria-hidden /><strong>Reach your goals faster with MoneyStream</strong><button className="button secondary small" onClick={() => setEditor({ kind: "goal" })}>Set a Goal <ArrowRight size={15} aria-hidden /></button></div><button className="theme-toggle" onClick={toggleTheme}>{dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}{dark ? "Light mode" : "Dark mode"}</button></div>
     </aside>
@@ -418,6 +422,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         <div hidden={active !== "goals"}><GoalsWorkspace goals={goals} onAdd={() => setEditor({ kind: "goal" })} onEdit={(goal) => setEditor({ kind: "goal", value: goal })} onDelete={(goal) => void remove("goal", goal.id, goal.name)} /></div>
         <div hidden={active !== "analytics"}><AnalyticsWorkspace userId={session.userId} accounts={accounts} transactions={transactions} snapshots={snapshots} loading={loading} snapshotError={snapshotError} /></div>
         <div hidden={active !== "more"}><section className="workspace more-workspace"><header className="page-head"><div><h1>More</h1><p>Transactions, budgets, goals, and settings.</p></div></header><nav className="more-links" aria-label="More destinations">{morePages.map(({ id, label, icon: Icon }) => <a className="more-link" key={id} href={`#${id}`}><span className="more-link-icon"><Icon size={20} aria-hidden /></span><span className="more-link-copy"><strong>{label}</strong><small>{moreDescriptions[id]}</small></span><ArrowRight size={18} aria-hidden /></a>)}</nav></section></div>
+        <div hidden={active !== "demo-account-manager"}>
+          {session.userId === "demo"
+            ? <DemoDataControlCenter transactions={transactions} />
+            : <section className="workspace"><header className="page-head"><div><h1>Demo Account Manager</h1><p>This page is only available from the demo account.</p></div></header></section>}
+        </div>
         <div hidden={active !== "settings"}>
         <section className="workspace" id="settings">
           <header className="page-head"><div><h1>Settings</h1><p>Local profile: <strong>{session.username}</strong>. Settings and records are stored in this browser.</p></div></header>
@@ -443,16 +452,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
             <div className="settings-actions"><button className="button destructive" onClick={erase}><Trash2 size={16} aria-hidden /> Erase local financial data</button><button className="button destructive" onClick={eraseAll}><Trash2 size={16} aria-hidden /> Erase all local data</button></div>
           </section>
           </div>
-          {session.userId === "demo" && <DemoDataControlCenter
-            accounts={accounts} transactions={transactions} budgets={budgets} goals={goals} snapshots={snapshots}
-            onRefresh={refresh}
-            onAddAccount={() => setAccountEditor(null)} onEditAccount={setAccountEditor}
-            onDeleteAccount={(account) => void remove("account", account.id, account.name)}
-            onAddBudget={() => setBudgetEditor(null)} onEditBudget={setBudgetEditor}
-            onDeleteBudget={(budget) => void remove("budget", budget.id, budget.category)}
-            onAddGoal={() => setEditor({ kind: "goal" })} onEditGoal={(goal) => setEditor({ kind: "goal", value: goal })}
-            onDeleteGoal={(goal) => void remove("goal", goal.id, goal.name)}
-          />}
+          {session.userId === "demo" && <section className="settings-group wide-row" aria-labelledby="settings-demo-manager">
+            <h2 id="settings-demo-manager">Demo account</h2>
+            <p className="finance-muted">Review demo account activity in its own workspace.</p>
+            <div className="settings-actions"><a className="button secondary" href="#demo-account-manager">Open Demo Account Manager <ArrowRight size={16} aria-hidden /></a></div>
+          </section>}
           <div className="workflow-tracker" role="status" aria-live="polite"><div className="workflow-tracker-title"><span className="workflow-tracker-icon"><BarChart3 size={19} /></span><div><strong>Workflow activity</strong><small>GitHub Actions · read-only</small></div></div><div className="workflow-tracker-count"><strong>{workflowLoading ? "—" : workflowRuns?.completed ?? "Unavailable"}</strong><span>completed runs</span></div><div className="workflow-tracker-latest"><span className={`workflow-status-dot ${workflowRuns?.status ?? ""}`} /><div><small>Latest result</small><strong>{workflowLoading ? "Checking GitHub…" : workflowRuns ? `${workflowRuns.latest} · ${workflowRuns.status}` : "Could not load workflow status"}</strong></div></div></div>
         </section>
         </div>
