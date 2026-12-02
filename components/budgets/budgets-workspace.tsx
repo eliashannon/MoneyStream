@@ -4,7 +4,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, CarFront, CircleDollarSign, H
 import { EmptyState } from "@/components/ui/empty-state";
 import { budgetOverview, budgetProgress } from "@/lib/budget";
 import { currency } from "@/lib/finance";
-import type { Budget, Transaction } from "@/lib/types";
+import type { Account, Budget, Transaction } from "@/lib/types";
 
 function monthKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
@@ -20,9 +20,10 @@ function categoryIcon(category: string) {
   return CircleDollarSign;
 }
 
-export function BudgetsWorkspace({ budgets, transactions, onAdd, onEdit, onDelete }: {
+export function BudgetsWorkspace({ budgets, transactions, accounts, onAdd, onEdit, onDelete }: {
   budgets: Budget[];
   transactions: Transaction[];
+  accounts: Account[];
   onAdd: () => void;
   onEdit: (budget: Budget) => void;
   onDelete: (budget: Budget) => void;
@@ -30,7 +31,7 @@ export function BudgetsWorkspace({ budgets, transactions, onAdd, onEdit, onDelet
   const now = new Date();
   const thisMonth = monthKey(now);
   const title = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  const progress = budgetProgress(budgets, transactions, thisMonth);
+  const progress = budgetProgress(budgets, transactions, thisMonth, accounts);
   const overview = budgetOverview(progress);
 
   return <section className="workspace budgets-workspace" id="budgets">

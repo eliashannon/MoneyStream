@@ -26,11 +26,11 @@ export interface CreditCardAccount extends BaseAccount {
   statementBalance: number;
   minimumPayment?: number;
   dueDate?: string;
-  availableCredit?: number;
   color?: string;
-  paymentsTowardStatement?: number;
   creditLimit?: number;
   closingDate?: string;
+  statementDate?: string;
+  paymentAccountId?: string;
 }
 
 export interface BankAccount extends BaseAccount {
@@ -52,13 +52,22 @@ export interface Transaction {
   userId: string;
   description: string;
   category: string;
-  type: "income" | "expense" | "transfer" | "payment";
+  type: "income" | "expense" | "transfer" | "payment" | "refund";
   amount: number;
   date: string;
   accountId?: string;
   notes?: string;
   recurring?: boolean;
-  status?: "pending" | "posted";
+  status?: "scheduled" | "pending" | "posted" | "failed" | "canceled";
+  toAccountId?: string;
+  sourceTransactionId?: string;
+  transferId?: string;
+  linkedTransactionId?: string;
+  paymentSide?: "outgoing" | "incoming";
+  reconciled?: boolean;
+  originalType?: Transaction["type"];
+  originalAccountId?: string;
+  originalToAccountId?: string;
 }
 
 /** One account's balance as it was recorded in a daily snapshot. */

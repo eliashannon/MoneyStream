@@ -1,0 +1,85 @@
+import type { Account, CreditCardAccount, Transaction } from "./types";
+import { transactionBalanceDelta } from "./transaction-balance.ts";
+
+function validDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export function statementClosingDate(transactionDate: string, closingDate?: string): string | undefined {
+  if (!validDate(transactionDate) || !closingDate || !validDate(closingDate)) return undefined;
+  const [yearPart, monthPart, dayPart] = transactionDate.split("-").map(Number);
+  const closingDay = Number(closingDate.slice(-2));
+  if (!closingDay || closingDay > 31) return undefined;
+
+  let year = yearPart;
+  let month = monthPart;
+  if (dayPart > closingDay) {
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+  }
+  const lastDay = new Date(year, month, 0).getDate();
+  const day = Math.min(closingDay, lastDay);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function latestStatementDate(today: string, closingDate?: string): string | undefined {
+  if (!validDate(today) || !closingDate || !validDate(closingDate)) return undefined;
+  const [year, month, day] = today.split("-").map(Number);
+  const closingDay = Number(closingDate.slice(-2));
+  if (!closingDay || closingDay > 31) return undefined;
+  const lastDay = (targetYear: number, targetMonth: number) => new Date(targetYear, targetMonth, 0).getDate();
+  let dateYear = year;
+  let dateMonth = month;
+  let dateDay = Math.min(closingDay, lastDay(dateYear, dateMonth));
+  if (dateDay > day) {
+    dateMonth -= 1;
+    if (dateMonth === 0) { dateMonth = 12; dateYear -= 1; }
+    dateDay = Math.min(closingDay, lastDay(dateYear, dateMonth));
+  }
+  return `${dateYear}-${String(dateMonth).padStart(2, "0")}-${String(dateDay).padStart(2, "0")}`;
+}
+
+export function statementBalanceAtClose(account: CreditCardAccount, transactions: Transaction[], closingDate: string): number {
+  const transactionsAfterClose = transactions
+    .filter((item) => item.date > closingDate && item.status === "posted")
+    .reduce((delta, item) => delta + transactionBalanceDelta(item, account), 0);
+  return Math.round((account.balance - transactionsAfterClose) * 100) / 100;
+}
+
+export function generateCardAutopayments(
+  charges: Transaction[],
+  accounts: Account[],
+  createId: (index: number) => string = () => crypto.randomUUID(),
+): Transaction[] {
+  const accountsById = new Map(accounts.map((account) => [account.id, account]));
+  const payments: Transaction[] = [];
+
+  for (const charge of charges) {
+    if (charge.type !== "expense" || charge.status !== "posted" || !charge.accountId) continue;
+    const card = accountsById.get(charge.accountId);
+    if (card?.type !== "credit" || !card.paymentAccountId || !accountsById.has(card.paymentAccountId)) continue;
+    const source = accountsById.get(card.paymentAccountId);
+    if (!source || (source.type !== "checking" && source.type !== "savings")) continue;
+    const date = statementClosingDate(charge.date, card.closingDate);
+    if (!date) continue;
+
+    payments.push({
+      id: createId(payments.length),
+      userId: charge.userId,
+      description: `Credit card autopay · ${charge.description}`,
+      category: charge.category,
+      type: "payment",
+      amount: charge.amount,
+      date,
+      accountId: source.id,
+      toAccountId: card.id,
+      sourceTransactionId: charge.id,
+      recurring: charge.recurring,
+      status: "scheduled",
+    });
+  }
+
+  return payments;
+}

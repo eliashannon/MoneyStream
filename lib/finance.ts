@@ -1,4 +1,5 @@
 import type { Account, BalanceSnapshot, CreditCardAccount, Goal, SnapshotAccount, Transaction } from "./types";
+import { isCashFlowExpense } from "./cash-flow.ts";
 
 export const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -8,11 +9,11 @@ export function amountChange(current: number, previous: number) {
 }
 
 export function availableCredit(account: CreditCardAccount): number | undefined {
-  return account.availableCredit ?? (account.creditLimit === undefined ? undefined : Math.max(0, account.creditLimit - account.balance));
+  return account.creditLimit === undefined ? undefined : Math.max(0, account.creditLimit - account.balance);
 }
 
 export function creditUtilization(account: CreditCardAccount): number | undefined {
-  const limit = account.creditLimit ?? (account.availableCredit === undefined ? undefined : account.balance + account.availableCredit);
+  const limit = account.creditLimit;
   return limit && limit > 0 ? account.balance / limit * 100 : undefined;
 }
 
@@ -51,27 +52,28 @@ function dateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function cashFlowForRange(transactions: Transaction[], start: string, end: string) {
+function cashFlowForRange(transactions: Transaction[], start: string, end: string, accounts: Account[] = []) {
   const items = transactions.filter((item) => item.date >= start && item.date <= end);
+  void accounts;
   return {
-    income: items.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0),
-    expenses: items.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0),
+    income: items.filter((item) => item.type === "income" && (!item.status || item.status === "posted")).reduce((sum, item) => sum + item.amount, 0),
+    expenses: items.filter(isCashFlowExpense).reduce((sum, item) => sum + (item.type === "refund" ? -item.amount : item.amount), 0),
   };
 }
 
-export function cashFlow(transactions: Transaction[], months: number, now = new Date()) {
+export function cashFlow(transactions: Transaction[], months: number, now = new Date(), accounts: Account[] = []) {
   return Array.from({ length: months }, (_, index) => {
     const date = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0);
     return {
       name: date.toLocaleDateString("en-US", { month: "short", ...(months > 6 ? { year: "2-digit" } : {}) }),
-      ...cashFlowForRange(transactions, `${key}-01`, dateKey(monthEnd)),
+      ...cashFlowForRange(transactions, `${key}-01`, dateKey(monthEnd), accounts),
     };
   });
 }
 
-export function cashFlowByWeek(transactions: Transaction[], now = new Date()) {
+export function cashFlowByWeek(transactions: Transaction[], now = new Date(), accounts: Account[] = []) {
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const firstDay = new Date(end);
   firstDay.setDate(firstDay.getDate() - 27);
@@ -86,12 +88,12 @@ export function cashFlowByWeek(transactions: Transaction[], now = new Date()) {
       : stop.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return {
       name: `${startLabel}–${endLabel}`,
-      ...cashFlowForRange(transactions, dateKey(start), dateKey(stop)),
+      ...cashFlowForRange(transactions, dateKey(start), dateKey(stop), accounts),
     };
   });
 }
 
-export function cashFlowByDay(transactions: Transaction[], now = new Date()) {
+export function cashFlowByDay(transactions: Transaction[], now = new Date(), accounts: Account[] = []) {
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const firstDay = new Date(end);
   firstDay.setDate(firstDay.getDate() - 6);
@@ -100,7 +102,7 @@ export function cashFlowByDay(transactions: Transaction[], now = new Date()) {
     date.setDate(date.getDate() + index);
     return {
       name: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-      ...cashFlowForRange(transactions, dateKey(date), dateKey(date)),
+      ...cashFlowForRange(transactions, dateKey(date), dateKey(date), accounts),
     };
   });
 }

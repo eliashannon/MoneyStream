@@ -5,6 +5,7 @@ import { Sparkles, X } from "lucide-react";
 import { currency } from "@/lib/finance";
 import { transactionBalanceDelta } from "@/lib/transaction-balance";
 import { generateTransactionDates, type TransactionFrequency } from "@/lib/transaction-generator";
+import { generateCardAutopayments } from "@/lib/credit-card";
 import { accountPickerLabel } from "@/lib/account-labels";
 import { CUSTOM_CATEGORY_VALUE } from "@/lib/categories";
 import type { Account, Transaction } from "@/lib/types";
@@ -31,6 +32,7 @@ export function GenerateTransactionsModal({ userId, accounts, categories, onClos
   const [categoryChoice, setCategoryChoice] = useState("");
   const [status, setStatus] = useState<Transaction["status"] | "">("posted");
   const [accountId, setAccountId] = useState("");
+  const [toAccountId, setToAccountId] = useState("");
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
   const [frequency, setFrequency] = useState<TransactionFrequency>("monthly");
@@ -54,11 +56,28 @@ export function GenerateTransactionsModal({ userId, accounts, categories, onClos
   const selectedAccount = accounts.find((account) => account.id === accountId);
   const parsedAmount = Number(amount);
   const generatedTotal = Number.isFinite(parsedAmount) ? parsedAmount * schedule.dates.length : 0;
-  const balanceDeltaCents = selectedAccount && Number.isFinite(parsedAmount)
-    ? Math.round(transactionBalanceDelta({ type, status: status || undefined, amount: parsedAmount }, selectedAccount) * 100) * schedule.dates.length
+  const previewTransactions = useMemo(() => schedule.dates.map((date, index) => ({
+    id: `preview-${index}`,
+    userId,
+    description,
+    amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
+    type,
+    category: categoryChoice === CUSTOM_CATEGORY_VALUE ? category.trim() : categoryChoice,
+    status: status || undefined,
+    accountId: accountId || undefined,
+    toAccountId: toAccountId || undefined,
+    date,
+    recurring: true,
+  } satisfies Transaction)), [schedule.dates, userId, description, parsedAmount, type, categoryChoice, category, status, accountId, toAccountId]);
+  const previewPayments = useMemo(() => generateCardAutopayments(previewTransactions, accounts, (index => `preview-payment-${index}`)), [previewTransactions, accounts]);
+  const balanceDeltaCents = selectedAccount
+    ? [...previewTransactions, ...previewPayments].reduce((total, item) => total + Math.round(transactionBalanceDelta(item, selectedAccount) * 100), 0)
     : 0;
   const projectedBalance = selectedAccount
     ? (Math.round(selectedAccount.balance * 100) + balanceDeltaCents) / 100
+    : undefined;
+  const linkedPaymentAccount = selectedAccount?.type === "credit" && selectedAccount.paymentAccountId
+    ? accounts.find((account) => account.id === selectedAccount.paymentAccountId)
     : undefined;
 
   function requestClose() {
@@ -75,6 +94,22 @@ export function GenerateTransactionsModal({ userId, accounts, categories, onClos
       setError("Enter a description, valid amount, category, and account.");
       return;
     }
+    if (type === "payment") {
+      const source = accounts.find((account) => account.id === accountId);
+      const destination = accounts.find((account) => account.id === toAccountId);
+      if ((source?.type !== "checking" && source?.type !== "savings") || destination?.type !== "credit") {
+        setError("Choose a checking or savings account and a credit card for each payment.");
+        return;
+      }
+    }
+    if (type === "transfer") {
+      const source = accounts.find((account) => account.id === accountId);
+      const destination = accounts.find((account) => account.id === toAccountId);
+      if ((source?.type !== "checking" && source?.type !== "savings") || (destination?.type !== "checking" && destination?.type !== "savings") || source?.id === destination?.id) {
+        setError("Choose different checking or savings accounts for each transfer.");
+        return;
+      }
+    }
     if (schedule.error || !schedule.dates.length) {
       setError(schedule.error || "Choose a date range that includes at least one transaction.");
       return;
@@ -89,6 +124,7 @@ export function GenerateTransactionsModal({ userId, accounts, categories, onClos
       category: selectedCategory,
       status: status || undefined,
       accountId,
+      toAccountId: type === "payment" || type === "transfer" ? toAccountId : undefined,
       date,
       recurring: true,
     }));
@@ -112,10 +148,11 @@ export function GenerateTransactionsModal({ userId, accounts, categories, onClos
       <div className="form-grid">
         <div className="full"><label className="field-label" htmlFor="generated-description">Description</label><input className="input" id="generated-description" value={description} onChange={(event) => setDescription(event.target.value)} required /></div>
         <div><label className="field-label" htmlFor="generated-amount">Amount</label><input className="input" id="generated-amount" type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} required /></div>
-        <div><label className="field-label" htmlFor="generated-type">Type</label><select className="input" id="generated-type" value={type} onChange={(event) => setType(event.target.value as Transaction["type"])}><option value="expense">Expense</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="payment">Credit card payment</option></select></div>
+        <div><label className="field-label" htmlFor="generated-type">Type</label><select className="input" id="generated-type" value={type} onChange={(event) => setType(event.target.value as Transaction["type"])}><option value="expense">Expense</option><option value="income">Income</option><option value="refund">Refund</option><option value="transfer">Transfer</option><option value="payment">Credit card payment</option></select></div>
         <div><label className="field-label" htmlFor="generated-category">Category</label><select className="input" id="generated-category" value={categoryChoice} onChange={(event) => setCategoryChoice(event.target.value)} required><option value="">Choose a category</option>{categories.map((name) => <option value={name} key={name}>{name}</option>)}<option value={CUSTOM_CATEGORY_VALUE}>Custom</option></select>{categoryChoice === CUSTOM_CATEGORY_VALUE && <input className="input category-custom-input" id="generated-custom-category" value={category} onChange={(event) => setCategory(event.target.value)} maxLength={60} placeholder="Enter a category" aria-label="Custom category" required />}</div>
-        <div><label className="field-label" htmlFor="generated-status">Status</label><select className="input" id="generated-status" value={status} onChange={(event) => setStatus(event.target.value as Transaction["status"] | "")}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>
-        <div className="full"><label className="field-label" htmlFor="generated-account">Account</label><select className="input" id="generated-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} required disabled={!accounts.length}><option value="">Choose an account</option>{accounts.map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>
+        <div><label className="field-label" htmlFor="generated-status">Status</label><select className="input" id="generated-status" value={status} onChange={(event) => setStatus(event.target.value as Transaction["status"] | "")}><option value="">Not recorded</option><option value="scheduled">Scheduled</option><option value="pending">Pending</option><option value="posted">Posted</option><option value="failed">Failed</option><option value="canceled">Canceled</option></select></div>
+        <div><label className="field-label" htmlFor="generated-account">{type === "payment" ? "Pay from account" : type === "transfer" ? "Transfer from" : "Account"}</label><select className="input" id="generated-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} required disabled={!accounts.length}><option value="">Choose an account</option>{accounts.filter((account) => type !== "payment" && type !== "transfer" || account.type === "checking" || account.type === "savings").map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>
+        {(type === "payment" || type === "transfer") && <div><label className="field-label" htmlFor="generated-to-account">{type === "payment" ? "Pay credit card" : "Transfer to"}</label><select className="input" id="generated-to-account" value={toAccountId} onChange={(event) => setToAccountId(event.target.value)} required><option value="">Choose an account</option>{accounts.filter((account) => type === "payment" ? account.type === "credit" : account.type === "checking" || account.type === "savings").map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>}
 
         <fieldset className="generate-schedule full">
           <legend>Schedule</legend>
@@ -126,7 +163,7 @@ export function GenerateTransactionsModal({ userId, accounts, categories, onClos
           </div>
           {schedule.error
             ? <p role="alert" className="field-error generate-schedule-message">{schedule.error}</p>
-            : <p className="form-note generate-schedule-message" aria-live="polite">{schedule.dates.length} transaction{schedule.dates.length === 1 ? "" : "s"} · {currency.format(generatedTotal)} total. {projectedBalance === undefined ? "Choose an account to preview its balance." : <>Estimated account balance: {currency.format(projectedBalance)} ({balanceDeltaCents >= 0 ? "+" : "−"}{currency.format(Math.abs(balanceDeltaCents) / 100)} impact).</>} Account balances show the net effect, not the transaction total.</p>}
+            : <p className="form-note generate-schedule-message" aria-live="polite">{schedule.dates.length} transaction{schedule.dates.length === 1 ? "" : "s"} · {currency.format(generatedTotal)} total. {projectedBalance === undefined ? "Choose an account to preview its balance." : <>Estimated account balance: {currency.format(projectedBalance)} ({balanceDeltaCents >= 0 ? "+" : "−"}{currency.format(Math.abs(balanceDeltaCents) / 100)} impact).</>} {linkedPaymentAccount && previewPayments.length > 0 && <> {previewPayments.length} card payment{previewPayments.length === 1 ? "" : "s"} scheduled from {accountPickerLabel(linkedPaymentAccount)}. Scheduled payments do not change posted balances until marked posted.</>}</p>}
         </fieldset>
       </div>
       {!accounts.length && <div role="alert" className="alert">Add an account before generating transactions.</div>}

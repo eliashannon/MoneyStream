@@ -99,9 +99,9 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
 
   // ---------- Overview ----------
   const overviewTx = filterByAccounts(transactions, global.accountIds);
-  const current = totals(inRange(overviewTx, global.range));
+  const current = totals(inRange(overviewTx, global.range), accounts);
   const previousPeriod = previousRange(global.preset, global.range);
-  const comparable = previousPeriod && earliestTransaction && earliestTransaction <= previousPeriod.start ? totals(inRange(overviewTx, previousPeriod)) : null;
+  const comparable = previousPeriod && earliestTransaction && earliestTransaction <= previousPeriod.start ? totals(inRange(overviewTx, previousPeriod), accounts) : null;
   const versus = comparisonLabel(global.preset, global.range);
   const worth = currentNetWorth(accounts, global.accountIds);
   const startSnapshot = snapshotOnOrBefore(snapshots, addDays(global.range.start, -1));
@@ -133,12 +133,12 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
 
     if (widget.id === "cashFlow") {
       const { interval, adjusted } = intervalFor(widget, filters.range);
-      const data = cashFlowSeries(scoped, filters.range, interval);
-      const empty = totals(inRange(scoped, filters.range)).count === 0;
+      const data = cashFlowSeries(scoped, filters.range, interval, accounts);
+      const empty = totals(inRange(scoped, filters.range), accounts).count === 0;
       return {
         subtitle: `${filters.label} · ${accountLabel}`,
         tools: intervalSelect(widget, filters.range, interval),
-        note: adjusted ? `${INTERVAL_LABELS[widget.interval as Interval]} has too many points for this range, so ${INTERVAL_LABELS[interval].toLowerCase()} is shown.` : "Transfers and credit card payments are excluded.",
+        note: adjusted ? `${INTERVAL_LABELS[widget.interval as Interval]} has too many points for this range, so ${INTERVAL_LABELS[interval].toLowerCase()} is shown.` : "Credit card purchases count as expenses. Payments and internal transfers are excluded.",
         empty: empty ? { title: "No income or expenses in this period", text: "Add transactions or choose a longer date range." } : undefined,
         chart: (height) => <CashFlowChart data={data} curve={curveFor(interval)} hidden={widget.hiddenSeries} onToggle={(key) => toggleSeries(widget, key)} showLegend={widget.showLegend} height={height} />,
         table: { columns: [{ label: "Period" }, { label: "Income", numeric: true }, { label: "Expenses", numeric: true }, { label: "Net cash flow", numeric: true }], rows: data.map((point) => [point.fullLabel, currency.format(point.income), currency.format(point.expenses), currency.format(point.net)]) },
@@ -147,10 +147,10 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
     }
 
     if (widget.id === "spending") {
-      const { slices, total } = spendingByCategory(inRange(scoped, filters.range), slots, { groupSmall: widget.groupSmall });
+      const { slices, total } = spendingByCategory(inRange(scoped, filters.range), slots, { groupSmall: widget.groupSmall }, accounts);
       return {
         subtitle: `${filters.label} · ${accountLabel}`,
-        note: "Expenses only. Transfers, income and card payments are excluded.",
+        note: "Purchases and refunds are grouped by category. Credit card payments and internal transfers are excluded.",
         empty: slices.length ? undefined : { title: "No expenses in this period", text: "Recorded expenses will be grouped by category here." },
         chart: (height) => <SpendingDonut slices={slices} total={total} showLegend={widget.showLegend} height={height} onSelect={(slice) => setDialog({ kind: "category", id: widget.id, slice })} />,
         table: { columns: [{ label: "Category" }, { label: "Amount", numeric: true }, { label: "Share", numeric: true }, { label: "Transactions", numeric: true }], rows: slices.map((slice) => [slice.members.length > 1 ? `Other (${slice.members.join(", ")})` : slice.category, currency.format(slice.amount), `${(slice.share * 100).toFixed(1)}%`, slice.count]) },
@@ -190,7 +190,7 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
     }
 
     const ranges = comparisonRanges(widget.comparison);
-    const { rows, available } = spendingComparison(scoped, ranges, widget.radarCategories.length ? widget.radarCategories : undefined);
+    const { rows, available } = spendingComparison(scoped, ranges, widget.radarCategories.length ? widget.radarCategories : undefined, accounts);
     const anySpending = rows.some((row) => row.current || row.previous);
     return {
       subtitle: `${ranges.current.label} vs ${ranges.previous.label} · ${accountLabel}`,
@@ -296,7 +296,7 @@ export function AnalyticsWorkspace({ userId, accounts, transactions, snapshots, 
       <p className="muted">The chart and its settings are removed from your dashboard. You can add it back from Edit Analytics. Your financial data is not changed.</p>
     </Dialog>}
 
-    {dialog?.kind === "settings" && active && <SettingsDialog widget={active} accounts={accounts} earliest={earliest} categories={spendingComparison(transactions, comparisonRanges(active.comparison)).available}
+    {dialog?.kind === "settings" && active && <SettingsDialog widget={active} accounts={accounts} earliest={earliest} categories={spendingComparison(transactions, comparisonRanges(active.comparison), undefined, accounts).available}
       onClose={() => setDialog(null)} onSave={(patch) => { updateWidget(active.id, patch); setDialog(null); }} />}
 
     {dialog?.kind === "expand" && active && (() => {

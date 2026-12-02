@@ -1,5 +1,6 @@
 import { Account, ActivityEvent, BalanceSnapshot, Budget, CategoryList, Goal, Transaction, User } from "./types";
 import { accountBalanceAfterTransactions } from "./transaction-balance";
+import { latestStatementDate, statementBalanceAtClose } from "./credit-card.ts";
 import { addCategoryName, DEFAULT_CATEGORIES, deleteCategoryName, renameCategoryName, uniqueCategoryNames } from "./categories";
 import { z } from "zod";
 
@@ -62,9 +63,29 @@ async function write(store: Store, value: unknown, remove = false): Promise<void
   });
 }
 
-async function changeTransactions(upserts: Transaction[], deletes: string[], addOnly = false): Promise<void> {
-  const ids = [...upserts.map((item) => item.id), ...deletes];
+async function changeTransactions(upserts: Transaction[], deletes: string[], addOnly = false, replacePaymentsFor: string[] = []): Promise<void> {
+  const deleteIds = new Set(deletes);
+  const ids = [...upserts.map((item) => item.id), ...deleteIds];
   if (new Set(ids).size !== ids.length) throw new Error("A transaction can only be changed once per operation.");
+  const paymentGroups = new Map<string, Transaction[]>();
+  for (const item of upserts) {
+    if (item.type !== "payment" || !item.transferId) continue;
+    const group = paymentGroups.get(item.transferId) ?? [];
+    group.push(item);
+    paymentGroups.set(item.transferId, group);
+  }
+  for (const [transferId, group] of paymentGroups) {
+    const outgoing = group.find((item) => item.paymentSide === "outgoing");
+    const incoming = group.find((item) => item.paymentSide === "incoming");
+    if (group.length !== 2 || !outgoing || !incoming
+      || outgoing.linkedTransactionId !== incoming.id || incoming.linkedTransactionId !== outgoing.id
+      || outgoing.userId !== incoming.userId || outgoing.amount !== incoming.amount
+      || outgoing.status !== incoming.status || outgoing.sourceTransactionId !== incoming.sourceTransactionId
+      || outgoing.accountId !== incoming.toAccountId || outgoing.toAccountId !== incoming.accountId) {
+      throw new Error(`Linked payment ${transferId} is incomplete or inconsistent.`);
+    }
+  }
+  const upsertIds = new Set(upserts.map((item) => item.id));
 
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
@@ -88,82 +109,143 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
     function updateBalancesAndRecords() {
       const balanceChanges = new Map<string, { previous: Transaction[]; next: Transaction[] }>();
       const addBalanceChange = (item: Transaction | undefined, direction: "previous" | "next") => {
-        if (!item || !item.accountId || item.status !== "posted" || item.amount === 0 || (item.type !== "income" && item.type !== "expense")) return;
-        const change = balanceChanges.get(item.accountId) ?? { previous: [], next: [] };
-        change[direction].push(item);
-        balanceChanges.set(item.accountId, change);
-      };
-
-      for (const id of ids) addBalanceChange(previousById.get(id), "previous");
-      for (const item of upserts) addBalanceChange(item, "next");
-
-      const accountIds = [...balanceChanges.keys()];
-      let pendingAccounts = accountIds.length;
-
-      const applyRecords = () => {
-        for (const id of deletes) transactions.delete(id);
-        for (const item of upserts) {
-          if (addOnly) transactions.add(item);
-          else transactions.put(item);
+        if (!item || item.status !== "posted" || item.amount === 0) return;
+        const accountIds = item.type === "payment"
+          ? item.paymentSide ? item.accountId ? [item.accountId] : [] : item.accountId && item.toAccountId ? [item.accountId, item.toAccountId] : []
+          : item.type === "transfer" && item.accountId && item.toAccountId ? [item.accountId, item.toAccountId]
+          : item.accountId && (item.type === "income" || item.type === "expense" || item.type === "refund") ? [item.accountId] : [];
+        for (const accountId of new Set(accountIds)) {
+          const change = balanceChanges.get(accountId) ?? { previous: [], next: [] };
+          change[direction].push(item);
+          balanceChanges.set(accountId, change);
         }
       };
 
-      const persistCategories = () => {
-        const byUser = new Map<string, string[]>();
-        for (const item of upserts) {
-          const names = byUser.get(item.userId) ?? [];
-          names.push(item.category);
-          byUser.set(item.userId, names);
-        }
-        if (!byUser.size) {
-          applyRecords();
+      const applyBalanceChanges = () => {
+        for (const id of deleteIds) addBalanceChange(previousById.get(id), "previous");
+        for (const item of upserts) addBalanceChange(item, "next");
+
+        const accountIds = [...new Set([
+          ...balanceChanges.keys(),
+          ...upserts.flatMap((item) => [item.accountId, item.toAccountId].filter((id): id is string => Boolean(id))),
+        ])];
+        let pendingAccounts = accountIds.length;
+
+        const applyRecords = () => {
+          for (const id of deleteIds) transactions.delete(id);
+          for (const item of upserts) {
+            if (addOnly) transactions.add(item);
+            else transactions.put(item);
+          }
+        };
+
+        const persistCategories = () => {
+          const byUser = new Map<string, string[]>();
+          for (const item of upserts) {
+            const names = byUser.get(item.userId) ?? [];
+            names.push(item.category);
+            byUser.set(item.userId, names);
+          }
+          if (!byUser.size) {
+            applyRecords();
+            return;
+          }
+
+          let pendingLists = byUser.size;
+          for (const [userId, newNames] of byUser) {
+            const request = categoryLists.get(userId);
+            request.onsuccess = () => {
+              if (failure) return;
+              const existing = request.result as CategoryList | undefined;
+              categoryLists.put({
+                id: userId,
+                userId,
+                names: uniqueCategoryNames([...(existing?.names ?? DEFAULT_CATEGORIES), ...newNames]),
+              } satisfies CategoryList);
+              pendingLists -= 1;
+              if (!pendingLists) applyRecords();
+            };
+            request.onerror = () => abort(request.error ?? new Error("Could not read the category list."));
+          }
+        };
+
+        if (!pendingAccounts) {
+          persistCategories();
           return;
         }
 
-        let pendingLists = byUser.size;
-        for (const [userId, newNames] of byUser) {
-          const request = categoryLists.get(userId);
+        for (const accountId of accountIds) {
+          const request = accounts.get(accountId);
           request.onsuccess = () => {
             if (failure) return;
-            const existing = request.result as CategoryList | undefined;
-            categoryLists.put({
-              id: userId,
-              userId,
-              names: uniqueCategoryNames([...(existing?.names ?? DEFAULT_CATEGORIES), ...newNames]),
-            } satisfies CategoryList);
-            pendingLists -= 1;
-            if (!pendingLists) applyRecords();
+            const account = request.result as Account | undefined;
+            const changes = balanceChanges.get(accountId) ?? { previous: [], next: [] };
+            if (!account) {
+              abort(new Error(`Transaction references missing account ${accountId}.`));
+              return;
+            }
+            const related = [...changes.previous, ...changes.next, ...upserts.filter((item) => item.accountId === accountId || item.toAccountId === accountId)];
+            if (related.some((item) => item.userId !== account.userId)) {
+              abort(new Error("Transaction and account ownership does not match."));
+              return;
+            }
+            for (const item of related) {
+              if (item.type === "payment" && item.accountId && item.toAccountId) {
+                const sourceAccountId = item.paymentSide === "incoming" ? item.toAccountId : item.accountId;
+                const cardAccountId = item.paymentSide === "incoming" ? item.accountId : item.toAccountId;
+                if (sourceAccountId === accountId && account.type !== "checking" && account.type !== "savings") {
+                  abort(new Error("Credit card payments must come from a checking or savings account."));
+                  return;
+                }
+                if (cardAccountId === accountId && account.type !== "credit") {
+                  abort(new Error("Credit card payments must pay a credit card account."));
+                  return;
+                }
+              }
+              if (item.type === "transfer" && item.accountId && item.toAccountId
+                && (accountId === item.accountId || accountId === item.toAccountId)
+                && account.type !== "checking" && account.type !== "savings") {
+                abort(new Error("Internal transfers must use checking or savings accounts."));
+                return;
+              }
+            }
+
+            const balance = accountBalanceAfterTransactions(account, changes.previous, changes.next);
+            if (account.type === "credit" && balance < 0 && changes.next.some((item) => item.status === "posted" && (item.type === "payment" || item.type === "refund"))) {
+              abort(new Error("This payment or refund exceeds the current credit card balance."));
+              return;
+            }
+            if (balance !== account.balance) accounts.put({ ...account, balance });
+            pendingAccounts -= 1;
+            if (pendingAccounts === 0) persistCategories();
           };
-          request.onerror = () => abort(request.error ?? new Error("Could not read the category list."));
+          request.onerror = () => abort(request.error ?? new Error("Could not read the transaction account."));
         }
       };
 
-      if (!pendingAccounts) {
-        persistCategories();
-        return;
+      const replaceSources = new Set(replacePaymentsFor);
+      for (const id of deleteIds) {
+        const previous = previousById.get(id);
+        if (previous && previous.type !== "payment") replaceSources.add(id);
       }
-
-      for (const accountId of accountIds) {
-        const request = accounts.get(accountId);
+      if (!addOnly && replaceSources.size) {
+        const request = transactions.getAll();
         request.onsuccess = () => {
           if (failure) return;
-          const account = request.result as Account | undefined;
-          const changes = balanceChanges.get(accountId)!;
-          if (!account) {
-            abort(new Error(`Transaction references missing account ${accountId}.`));
-            return;
+          for (const item of request.result as Transaction[]) {
+            if (item.type !== "payment" || !item.sourceTransactionId || !replaceSources.has(item.sourceTransactionId) || upsertIds.has(item.id)) continue;
+            previousById.set(item.id, item);
+            if (item.status === "posted" && deleteIds.has(item.sourceTransactionId)) {
+              upserts.push({ ...item, sourceTransactionId: undefined });
+            } else if (item.status !== "posted") {
+              deleteIds.add(item.id);
+            }
           }
-          if ([...changes.previous, ...changes.next].some((item) => item.userId !== account.userId)) {
-            abort(new Error("Transaction and account ownership does not match."));
-            return;
-          }
-
-          const balance = accountBalanceAfterTransactions(account, changes.previous, changes.next);
-          if (balance !== account.balance) accounts.put({ ...account, balance });
-          pendingAccounts -= 1;
-          if (pendingAccounts === 0) persistCategories();
+          applyBalanceChanges();
         };
-        request.onerror = () => abort(request.error ?? new Error("Could not read the transaction account."));
+        request.onerror = () => abort(request.error ?? new Error("Could not read linked card payments."));
+      } else {
+        applyBalanceChanges();
       }
     }
 
@@ -206,13 +288,29 @@ async function deleteAccount(id: string): Promise<void> {
       const account = request.result as Account | undefined;
       if (!account) return;
       accounts.delete(id);
+      const accountCursor = accounts.openCursor();
+      accountCursor.onsuccess = () => {
+        const cursor = accountCursor.result;
+        if (!cursor) return;
+        const relatedAccount = cursor.value as Account;
+        if (relatedAccount.userId === account.userId && relatedAccount.type === "credit" && relatedAccount.paymentAccountId === id) {
+          cursor.update({ ...relatedAccount, paymentAccountId: undefined });
+        }
+        cursor.continue();
+      };
       const transactions = tx.objectStore("transactions");
       const cursor = transactions.openCursor();
       cursor.onsuccess = () => {
         const item = cursor.result;
         if (!item) return;
         const transaction = item.value as Transaction;
-        if (transaction.userId === account.userId && transaction.accountId === id) item.update({ ...transaction, accountId: undefined });
+        if (transaction.userId === account.userId && (transaction.accountId === id || transaction.toAccountId === id)) {
+          item.update({
+            ...transaction,
+            accountId: transaction.accountId === id ? undefined : transaction.accountId,
+            toAccountId: transaction.toAccountId === id ? undefined : transaction.toAccountId,
+          });
+        }
         item.continue();
       };
     };
@@ -222,21 +320,159 @@ async function deleteAccount(id: string): Promise<void> {
   });
 }
 
+function linkedPaymentPair(item: Transaction, transferId: string, outgoingId: string, incomingId: string): [Transaction, Transaction] {
+  const incomingEdit = item.paymentSide === "incoming";
+  const sourceAccountId = incomingEdit ? item.toAccountId : item.accountId;
+  const cardAccountId = incomingEdit ? item.accountId : item.toAccountId;
+  if (!sourceAccountId || !cardAccountId) throw new Error("Choose a checking or savings account and a credit card.");
+  const common = {
+    userId: item.userId,
+    description: item.description,
+    category: item.category,
+    type: "payment" as const,
+    amount: item.amount,
+    date: item.date,
+    recurring: item.recurring,
+    status: item.status,
+    transferId,
+    sourceTransactionId: item.sourceTransactionId,
+  };
+  return [
+    { ...common, id: outgoingId, accountId: sourceAccountId, toAccountId: cardAccountId, linkedTransactionId: incomingId, paymentSide: "outgoing" },
+    { ...common, id: incomingId, accountId: cardAccountId, toAccountId: sourceAccountId, linkedTransactionId: outgoingId, paymentSide: "incoming" },
+  ];
+}
+
+async function saveLinkedPayment(item: Transaction): Promise<void> {
+  const transactions = await all<Transaction>("transactions");
+  const group = item.transferId
+    ? transactions.filter((transaction) => transaction.userId === item.userId && transaction.transferId === item.transferId)
+    : [];
+  const outgoing = group.find((transaction) => transaction.paymentSide === "outgoing");
+  const incoming = group.find((transaction) => transaction.paymentSide === "incoming");
+  const transferId = item.transferId ?? crypto.randomUUID();
+  const outgoingId = outgoing?.id ?? (item.paymentSide === "incoming" ? crypto.randomUUID() : item.id);
+  const incomingId = incoming?.id ?? (item.paymentSide === "incoming" ? item.id : crypto.randomUUID());
+  const pair = linkedPaymentPair(item, transferId, outgoingId, incomingId);
+  if (outgoing?.reconciled && incoming?.reconciled) {
+    pair[0] = { ...pair[0], reconciled: true, originalType: outgoing.originalType, originalAccountId: outgoing.originalAccountId, originalToAccountId: outgoing.originalToAccountId };
+    pair[1] = { ...pair[1], reconciled: true, originalType: incoming.originalType, originalAccountId: incoming.originalAccountId, originalToAccountId: incoming.originalToAccountId };
+  }
+  await changeTransactions(pair, []);
+}
+
+async function reconcilePaymentPair(outgoingId: string, incomingId: string): Promise<void> {
+  const [transactions, accounts] = await Promise.all([all<Transaction>("transactions"), all<Account>("accounts")]);
+  const outgoing = transactions.find((item) => item.id === outgoingId);
+  const incoming = transactions.find((item) => item.id === incomingId);
+  const accountsById = new Map(accounts.map((account) => [account.id, account]));
+  const source = outgoing?.accountId ? accountsById.get(outgoing.accountId) : undefined;
+  const card = incoming?.accountId ? accountsById.get(incoming.accountId) : undefined;
+  if (!outgoing || !incoming || outgoing.userId !== incoming.userId
+    || (source?.type !== "checking" && source?.type !== "savings") || card?.type !== "credit"
+    || (outgoing.type !== "expense" && outgoing.type !== "payment")
+    || (incoming.type !== "income" && incoming.type !== "payment")
+    || Math.round(outgoing.amount * 100) !== Math.round(incoming.amount * 100)
+    || dayDistance(outgoing.date, incoming.date) > 3
+    || (outgoing.status ?? "posted") !== (incoming.status ?? "posted")
+    || outgoing.transferId || incoming.transferId) {
+    throw new Error("These transactions do not form a valid card payment pair.");
+  }
+  const transferId = crypto.randomUUID();
+  await changeTransactions([
+    {
+      ...outgoing, type: "payment", toAccountId: incoming.accountId, transferId,
+      linkedTransactionId: incoming.id, paymentSide: "outgoing", reconciled: true,
+      originalType: outgoing.type, originalAccountId: outgoing.accountId, originalToAccountId: outgoing.toAccountId,
+    },
+    {
+      ...incoming, type: "payment", toAccountId: outgoing.accountId, transferId,
+      linkedTransactionId: outgoing.id, paymentSide: "incoming", reconciled: true,
+      originalType: incoming.type, originalAccountId: incoming.accountId, originalToAccountId: incoming.toAccountId,
+    },
+  ], []);
+}
+
+function dayDistance(first: string, second: string) {
+  return Math.abs(Date.parse(`${first}T00:00:00Z`) - Date.parse(`${second}T00:00:00Z`)) / 86_400_000;
+}
+
+async function unmatchPayment(transferId: string): Promise<void> {
+  const transactions = await all<Transaction>("transactions");
+  const group = transactions.filter((item) => item.transferId === transferId);
+  if (group.length !== 2 || group.some((item) => !item.reconciled || !item.originalType)) {
+    throw new Error("Only reconciled historical payment pairs can be unmatched.");
+  }
+  await changeTransactions(group.map((item) => ({
+    ...item,
+    type: item.originalType!,
+    accountId: item.originalAccountId,
+    toAccountId: item.originalToAccountId,
+    transferId: undefined,
+    linkedTransactionId: undefined,
+    paymentSide: undefined,
+    reconciled: undefined,
+    originalType: undefined,
+    originalAccountId: undefined,
+    originalToAccountId: undefined,
+  })), []);
+}
+
+async function deleteTransactions(ids: string[]): Promise<void> {
+  const transactions = await all<Transaction>("transactions");
+  const deletedIds = new Set(ids);
+  const transferIds = new Set(transactions.filter((item) => deletedIds.has(item.id) && item.transferId).map((item) => item.transferId!));
+  for (const item of transactions) if (item.transferId && transferIds.has(item.transferId)) deletedIds.add(item.id);
+  if (deletedIds.size) await changeTransactions([], [...deletedIds]);
+}
+
 export const storage = {
   users: () => all<User>("users"),
   saveUser: (user: User) => write("users", user),
   accounts: async (userId: string) => (await all<Account>("accounts")).filter((a) => a.userId === userId),
   saveAccount: (account: Account) => write("accounts", account),
+  closeStatements: async (userId: string, today = localDate()) => {
+    const [accounts, transactions] = await Promise.all([storage.accounts(userId), storage.transactions(userId)]);
+    for (const account of accounts) {
+      if (account.type !== "credit") continue;
+      const statementDate = latestStatementDate(today, account.closingDate);
+      if (!statementDate) continue;
+      const statementBalance = statementBalanceAtClose(account, transactions, statementDate);
+      if (account.statementDate !== statementDate || account.statementBalance !== statementBalance) {
+        await write("accounts", { ...account, statementDate, statementBalance });
+      }
+    }
+  },
   deleteAccount,
   activity: async (userId: string) => (await all<ActivityEvent>("activity")).filter((event) => event.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   saveActivity: (event: ActivityEvent) => write("activity", event),
   transactions: async (userId: string) => (await all<Transaction>("transactions")).filter((item) => item.userId === userId),
-  saveTransaction: (item: Transaction) => changeTransactions([item], []),
+  saveTransaction: (item: Transaction) => item.type === "payment" ? saveLinkedPayment(item) : changeTransactions([item], []),
+  reconcilePaymentPair,
+  unmatchPayment,
+  saveTransactionAndPayments: async (item: Transaction, payments: Transaction[]) => {
+    if (item.type === "payment") return saveLinkedPayment(item);
+    const existing = await storage.transactions(item.userId);
+    const alreadyPaid = new Set(existing.filter((transaction) => transaction.type === "payment" && transaction.status === "posted" && transaction.sourceTransactionId).map((transaction) => transaction.sourceTransactionId));
+    const schedules = payments.filter((payment) => !payment.sourceTransactionId || !alreadyPaid.has(payment.sourceTransactionId));
+    await changeTransactions([
+      item,
+      ...schedules.flatMap((payment) => linkedPaymentPair(payment, payment.transferId ?? crypto.randomUUID(), payment.id, crypto.randomUUID())),
+    ], [], false, [item.id]);
+  },
+  replaceCardPayments: async (payments: Transaction[], sourceIds: string[]) => {
+    const pairs = payments.flatMap((payment) => linkedPaymentPair(payment, payment.transferId ?? crypto.randomUUID(), payment.id, crypto.randomUUID()));
+    await changeTransactions(pairs, [], false, sourceIds);
+  },
   addTransactions: async (items: Transaction[]) => {
     await changeTransactions(items, [], true);
   },
-  deleteTransaction: (id: string) => changeTransactions([], [id]),
-  deleteTransactions: (ids: string[]) => changeTransactions([], ids),
+  addTransactionsAndPayments: async (items: Transaction[], payments: Transaction[]) => {
+    const pairs = payments.flatMap((payment) => linkedPaymentPair(payment, payment.transferId ?? crypto.randomUUID(), payment.id, crypto.randomUUID()));
+    await changeTransactions([...items, ...pairs], [], true);
+  },
+  deleteTransaction: (id: string) => deleteTransactions([id]),
+  deleteTransactions,
   goals: async (userId: string) => (await all<Goal>("goals")).filter((item) => item.userId === userId),
   saveGoal: (item: Goal) => write("goals", item),
   deleteGoal: (id: string) => write("goals", id, true),
@@ -426,14 +662,18 @@ const baseAccount = z.object({
   balance: money, createdAt: z.string(), notes: z.string().optional(), includeInNetWorth: z.boolean().optional(),
 });
 const accountSchema = z.discriminatedUnion("type", [
-  baseAccount.extend({ type: z.literal("credit"), statementBalance: money.nonnegative(), minimumPayment: money.nonnegative().optional(), dueDate: z.string().optional(), availableCredit: money.nonnegative().optional(), color: z.string().optional(), creditLimit: money.nonnegative().optional(), paymentsTowardStatement: money.nonnegative().optional(), closingDate: z.string().optional() }),
+  baseAccount.extend({ type: z.literal("credit"), balance: money.nonnegative(), statementBalance: money.nonnegative(), statementDate: z.string().optional(), minimumPayment: money.nonnegative().optional(), dueDate: z.string().optional(), color: z.string().optional(), creditLimit: money.nonnegative().optional(), closingDate: z.string().optional(), paymentAccountId: z.string().optional() }),
   baseAccount.extend({ type: z.enum(["checking", "savings", "cash", "investment", "loan", "other"]) }),
 ]);
 const transactionSchema = z.object({
   id: z.string().min(1), userId: z.string(), description: z.string().min(1), category: z.string(),
-  type: z.enum(["income", "expense", "transfer", "payment"]), amount: money.nonnegative(),
+  type: z.enum(["income", "expense", "transfer", "payment", "refund"]), amount: money.nonnegative(),
   date: z.iso.date(), accountId: z.string().optional(), notes: z.string().optional(),
-  recurring: z.boolean().optional(), status: z.enum(["pending", "posted"]).optional(),
+  recurring: z.boolean().optional(), status: z.enum(["scheduled", "pending", "posted", "failed", "canceled"]).optional(),
+  toAccountId: z.string().optional(), sourceTransactionId: z.string().optional(), transferId: z.string().optional(),
+  linkedTransactionId: z.string().optional(), paymentSide: z.enum(["outgoing", "incoming"]).optional(),
+  reconciled: z.boolean().optional(), originalType: z.enum(["income", "expense", "transfer", "payment", "refund"]).optional(),
+  originalAccountId: z.string().optional(), originalToAccountId: z.string().optional(),
 });
 const goalSchema = z.object({
   id: z.string().min(1), userId: z.string(), name: z.string().min(1), current: money.nonnegative(), target: money.positive(),

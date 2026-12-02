@@ -19,6 +19,7 @@ import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
 import { amountChange, availableCredit, cashFlow, cashFlowByDay, cashFlowByWeek, creditUtilization, currency, netPosition, snapshotNetPositionInRange } from "@/lib/finance";
 import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
+import { generateCardAutopayments } from "@/lib/credit-card";
 import { getOverviewComparisonRanges, getOverviewRange, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
 import { exportBackup, replaceFinancialData, storage } from "@/lib/storage";
 import { accountDisplay } from "@/lib/account-labels";
@@ -180,6 +181,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   }, [session.userId]);
 
   const refresh = useCallback(async () => {
+    await storage.closeStatements(session.userId);
     const [nextAccounts, nextTransactions, nextGoals, nextBudgets] = await Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)]);
     setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets);
     setCategoryNames(await storage.categories(session.userId, [...nextTransactions.map((item) => item.category), ...nextBudgets.map((item) => item.category)]));
@@ -187,8 +189,13 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   }, [session.userId, syncSnapshots]);
 
   useEffect(() => {
-    Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)])
-      .then(async ([nextAccounts, nextTransactions, nextGoals, nextBudgets]) => { setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets); setCategoryNames(await storage.categories(session.userId, [...nextTransactions.map((item) => item.category), ...nextBudgets.map((item) => item.category)])); await syncSnapshots(nextAccounts); })
+    storage.closeStatements(session.userId)
+      .then(() => Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)]))
+      .then(async ([nextAccounts, nextTransactions, nextGoals, nextBudgets]) => {
+        setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets);
+        setCategoryNames(await storage.categories(session.userId, [...nextTransactions.map((item) => item.category), ...nextBudgets.map((item) => item.category)]));
+        await syncSnapshots(nextAccounts);
+      })
       .catch(() => setError("Could not load local data. Check your browser storage settings."))
       .finally(() => setLoading(false));
   }, [session.userId, syncSnapshots]);
@@ -231,13 +238,37 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
     await refresh();
     setAccountEditor(undefined);
   }
+  function cardPaymentSchedules(items: Transaction[]) {
+    const linkedSources = new Set(items.filter((item) => item.type === "payment" && item.sourceTransactionId).map((item) => item.sourceTransactionId));
+    return generateCardAutopayments(items, accounts).filter((item) => !item.sourceTransactionId || !linkedSources.has(item.sourceTransactionId));
+  }
   async function saveRecord(item: Goal | Transaction) {
     if ("target" in item) {
       await storage.saveGoal(item);
     }
-    else await storage.saveTransaction(item);
+    else await storage.saveTransactionAndPayments(item, generateCardAutopayments([item], accounts));
     await refresh();
     setEditor(undefined);
+  }
+  async function matchPayment(outgoingId: string, incomingId: string) {
+    try {
+      await storage.reconcilePaymentPair(outgoingId, incomingId);
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not match these payment records.");
+    }
+  }
+  async function unmatchPayment(transferId: string) {
+    try {
+      await storage.unmatchPayment(transferId);
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not unmatch this payment.");
+    }
+  }
+  function openTransaction(item: Transaction) {
+    window.location.hash = "transactions";
+    setEditor({ kind: "transaction", value: item });
   }
   async function saveBudget(budget: Budget) {
     if (budgets.some((item) => item.id !== budget.id && item.category.toLocaleLowerCase() === budget.category.toLocaleLowerCase())) {
@@ -318,11 +349,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   }
   const recent = [...transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
   const chart = period === "1W"
-    ? cashFlowByDay(transactions)
+    ? cashFlowByDay(transactions, new Date(), accounts)
     : period === 1
-      ? cashFlowByWeek(transactions)
-      : cashFlow(transactions, period);
-  const current = cashFlow(transactions, 2);
+      ? cashFlowByWeek(transactions, new Date(), accounts)
+      : cashFlow(transactions, period, new Date(), accounts);
+  const current = cashFlow(transactions, 2, new Date(), accounts);
   const change = (current[1].income - current[1].expenses) - (current[0].income - current[0].expenses);
   const historyBounds = transactions.reduce<{ start: string; end: string } | undefined>((range, item) => ({
     start: !range || item.date < range.start ? item.date : range.start,
@@ -336,9 +367,9 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
       : overviewRangeLabels[overviewRange].toLocaleLowerCase();
   const selectedTransactions = transactions.filter((item) => item.date >= comparisonRanges.current.start && item.date <= comparisonRanges.current.end);
   const previousTransactions = transactions.filter((item) => item.date >= comparisonRanges.previous.start && item.date <= comparisonRanges.previous.end);
-  const selectedFlow = totals(selectedTransactions);
-  const previousFlow = totals(previousTransactions);
-  const spending = spendingByCategory(selectedTransactions, categorySlots(transactions), { groupSmall: true });
+  const selectedFlow = totals(selectedTransactions, accounts);
+  const previousFlow = totals(previousTransactions, accounts);
+  const spending = spendingByCategory(selectedTransactions, categorySlots(transactions), { groupSmall: true }, accounts);
   const spendingTotal = currency.format(spending.total);
   const savingsRate = selectedFlow.income ? selectedFlow.net / selectedFlow.income * 100 : 0;
   const previousSavingsRate = previousFlow.income ? previousFlow.net / previousFlow.income * 100 : 0;
@@ -398,7 +429,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         </div>
         <div className="finance-bottom">
           <section className="finance-panel"><div className="finance-panel-head"><h2><ArrowLeftRight size={20} aria-hidden /> Recent Transactions</h2><a className="text-button" href="#transactions">View all <ArrowRight size={14} aria-hidden /></a></div>{recent.length ? recent.map((item) => <TransactionRow key={item.id} item={item} onEdit={() => setEditor({ kind: "transaction", value: item })} />) : <EmptyState compact icon={ArrowLeftRight} title="No transactions yet" action={<button className="button secondary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={15} aria-hidden /> Add transaction</button>} />}</section>
-          <section className="finance-panel"><div className="finance-panel-head"><h2><Wallet size={20} aria-hidden /> Your Accounts</h2><div className="account-heading-actions"><a className="text-button" href="#accounts">View all</a><button className="text-button" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add</button></div></div>{accounts.length ? accounts.slice(0, 4).map((account) => <div className="finance-row" key={account.id}><div className={`finance-icon ${accountIconTone(account.type)}`} aria-hidden="true">{account.type === "credit" ? <CreditCard size={18} /> : account.type === "savings" ? <PiggyBank size={18} /> : <Landmark size={18} />}</div><div className="row-body"><strong>{accountDisplay(account).title}</strong><small>{accountDisplay(account).subtitle}</small>{account.type === "credit" && <small>Statement {currency.format(account.statementBalance)} · Remaining {currency.format(Math.max(0, account.statementBalance - (account.paymentsTowardStatement ?? 0)))}{account.dueDate ? ` · Due ${account.dueDate}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}</small>}<div className="record-actions"><button onClick={() => setAccountEditor(account)} aria-label={`Edit / details, ${account.name}`}>Edit / details</button><button className="danger-link" onClick={() => remove("account", account.id, account.name)} aria-label={`Delete ${account.name}`}>Delete</button></div></div><strong>{currency.format(account.balance)}</strong></div>) : <EmptyState compact icon={Wallet} title="No accounts yet" action={<button className="button secondary small" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add account</button>}>Add one to get started.</EmptyState>}</section>
+          <section className="finance-panel"><div className="finance-panel-head"><h2><Wallet size={20} aria-hidden /> Your Accounts</h2><div className="account-heading-actions"><a className="text-button" href="#accounts">View all</a><button className="text-button" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add</button></div></div>{accounts.length ? accounts.slice(0, 4).map((account) => <div className="finance-row" key={account.id}><div className={`finance-icon ${accountIconTone(account.type)}`} aria-hidden="true">{account.type === "credit" ? <CreditCard size={18} /> : account.type === "savings" ? <PiggyBank size={18} /> : <Landmark size={18} />}</div><div className="row-body"><strong>{accountDisplay(account).title}</strong><small>{accountDisplay(account).subtitle}</small>{account.type === "credit" && <small>Statement {currency.format(account.statementBalance)}{account.statementDate ? ` as of ${account.statementDate}` : ""}{account.dueDate ? ` · Due ${account.dueDate}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}</small>}<div className="record-actions"><button onClick={() => setAccountEditor(account)} aria-label={`Edit / details, ${account.name}`}>Edit / details</button><button className="danger-link" onClick={() => remove("account", account.id, account.name)} aria-label={`Delete ${account.name}`}>Delete</button></div></div><strong>{currency.format(account.balance)}</strong></div>) : <EmptyState compact icon={Wallet} title="No accounts yet" action={<button className="button secondary small" onClick={() => setAccountEditor(null)}><Plus size={15} aria-hidden /> Add account</button>}>Add one to get started.</EmptyState>}</section>
         </div>
         <div className="finance-after">
           <section className="finance-panel dashboard-goals"><div className="finance-panel-head"><h2><Target size={20} aria-hidden /> Your Goals</h2><div className="account-heading-actions"><a className="text-button" href="#goals">View all <ArrowRight size={14} aria-hidden /></a><button className="text-button" onClick={() => setEditor({ kind: "goal" })}><Plus size={15} aria-hidden /> Add goal</button></div></div><div className="goal-list">{goals.length ? goals.map((goal) => {
@@ -410,9 +441,9 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
           <section className="finance-panel insight"><TrendingUp size={22} aria-hidden /><h2>Your cash flow</h2><p>{change >= 0 ? "Net cash flow is up" : "Net cash flow is down"} {currency.format(Math.abs(change))} compared with last month.</p><a className="button primary small" href="#analytics">View Details <ArrowRight size={15} aria-hidden /></a></section>
         </div>
         </div>
-        <div hidden={active !== "transactions"}><Transactions key={transactionFilterReset} transactions={transactions} accounts={accounts} categories={categoryNames} userId={session.userId} search={search} setSearch={setSearch} focusedCategories={focusedCategories} setFocusedCategories={setFocusedCategories} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onDeleteSelected={removeSelectedTransactions} onImport={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} onGenerate={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were generated and saved, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
-        <div hidden={active !== "accounts"}><AccountsWorkspace accounts={accounts} onAdd={() => setAccountEditor(null)} onEdit={setAccountEditor} onDelete={(account) => void remove("account", account.id, account.name)} /></div>
-        <div hidden={active !== "budgets"}><BudgetsWorkspace budgets={budgets} transactions={transactions} onAdd={() => setBudgetEditor(null)} onEdit={setBudgetEditor} onDelete={(budget) => void remove("budget", budget.id, budget.category)} /></div>
+        <div hidden={active !== "transactions"}><Transactions key={transactionFilterReset} transactions={transactions} accounts={accounts} categories={categoryNames} userId={session.userId} search={search} setSearch={setSearch} focusedCategories={focusedCategories} setFocusedCategories={setFocusedCategories} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onDeleteSelected={removeSelectedTransactions} onImport={async (items) => { await storage.addTransactionsAndPayments(items, cardPaymentSchedules(items)); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} onGenerate={async (items) => { await storage.addTransactionsAndPayments(items, cardPaymentSchedules(items)); try { await refresh(); } catch { setError("Transactions were generated and saved, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
+        <div hidden={active !== "accounts"}><AccountsWorkspace accounts={accounts} transactions={transactions} onAdd={() => setAccountEditor(null)} onEdit={setAccountEditor} onDelete={(account) => void remove("account", account.id, account.name)} onOpenTransaction={openTransaction} onMatchPayment={(outgoingId, incomingId) => void matchPayment(outgoingId, incomingId)} onUnmatchPayment={(transferId) => void unmatchPayment(transferId)} /></div>
+        <div hidden={active !== "budgets"}><BudgetsWorkspace budgets={budgets} transactions={transactions} accounts={accounts} onAdd={() => setBudgetEditor(null)} onEdit={setBudgetEditor} onDelete={(budget) => void remove("budget", budget.id, budget.category)} /></div>
         <div hidden={active !== "goals"}><GoalsWorkspace goals={goals} onAdd={() => setEditor({ kind: "goal" })} onEdit={(goal) => setEditor({ kind: "goal", value: goal })} onDelete={(goal) => void remove("goal", goal.id, goal.name)} /></div>
         <div hidden={active !== "analytics"}><AnalyticsWorkspace userId={session.userId} accounts={accounts} transactions={transactions} snapshots={snapshots} loading={loading} snapshotError={snapshotError} /></div>
         <div hidden={active !== "more"}><section className="workspace more-workspace"><header className="page-head"><div><h1>More</h1><p>Transactions, budgets, goals, and settings.</p></div></header><nav className="more-links" aria-label="More destinations">{morePages.map(({ id, label, icon: Icon }) => <a className="more-link" key={id} href={`#${id}`}><span className="more-link-icon"><Icon size={20} aria-hidden /></span><span className="more-link-copy"><strong>{label}</strong><small>{moreDescriptions[id]}</small></span><ArrowRight size={18} aria-hidden /></a>)}</nav></section></div>
@@ -448,12 +479,15 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
       </main>
     </div>
     <nav className="mobile-nav finance-mobile-nav" aria-label="Mobile navigation">{mobileNav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={mobileActive === id ? "page" : undefined}><Icon size={20} aria-hidden />{label}</a>)}</nav>
-    {accountEditor !== undefined && <AccountModal account={accountEditor ?? undefined} userId={session.userId} onClose={() => setAccountEditor(undefined)} onSave={saveAccount} />}
+    {accountEditor !== undefined && <AccountModal account={accountEditor ?? undefined} accounts={accounts} userId={session.userId} onClose={() => setAccountEditor(undefined)} onSave={saveAccount} />}
     {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} categories={categoryNames} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
     {budgetEditor !== undefined && <BudgetModal budget={budgetEditor ?? undefined} userId={session.userId} categories={categoryNames} existingCategories={budgets.filter((budget) => budget.id !== budgetEditor?.id).map((budget) => budget.category)} onClose={() => setBudgetEditor(undefined)} onSave={saveBudget} />}
   </div>;
 }
 
 function TransactionRow({ item, onEdit, onDelete }: { item: Transaction; onEdit: () => void; onDelete?: () => void }) {
-  return <div className="finance-row"><div className="finance-icon" aria-hidden="true"><ArrowLeftRight size={17} /></div><div className="row-body"><strong>{item.description}</strong><small>{item.date} · {item.category} · {item.type === "payment" ? "Card payment" : item.type}</small><div className="record-actions"><button onClick={onEdit} aria-label={`Details / edit, ${item.description}`}>Details / edit</button>{onDelete && <button className="danger-link" onClick={onDelete}>Delete</button>}</div></div><strong className={item.type === "income" ? "positive" : item.type === "expense" ? "negative" : ""}>{item.type === "income" ? "+" : item.type === "expense" ? "−" : ""}{currency.format(item.amount)}</strong></div>;
+  const label = item.type === "payment" ? item.paymentSide === "incoming" ? "Payment received" : "Card payment" : item.type === "refund" ? "Refund" : item.type;
+  const positive = item.type === "income" || item.type === "refund" || (item.type === "payment" && item.paymentSide === "incoming");
+  const negative = item.type === "expense" || (item.type === "payment" && item.paymentSide === "outgoing");
+  return <div className="finance-row"><div className="finance-icon" aria-hidden="true"><ArrowLeftRight size={17} /></div><div className="row-body"><strong>{item.description}</strong><small>{item.date} · {item.category} · {label}</small><div className="record-actions"><button onClick={onEdit} aria-label={`Details / edit, ${item.description}`}>Details / edit</button>{onDelete && <button className="danger-link" onClick={onDelete}>Delete</button>}</div></div><strong className={positive ? "positive" : negative ? "negative" : ""}>{positive ? "+" : negative ? "−" : ""}{currency.format(item.amount)}</strong></div>;
 }

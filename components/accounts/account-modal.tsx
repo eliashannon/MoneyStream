@@ -16,20 +16,20 @@ const schema = z.object({
   balance: signedMoney,
   statementBalance: optionalMoney,
   minimumPayment: optionalMoney,
-  availableCredit: optionalMoney,
   creditLimit: optionalMoney,
-  paymentsTowardStatement: optionalMoney,
   closingDate: z.string(),
+  paymentAccountId: z.string(),
   includeInNetWorth: z.boolean(),
   dueDate: z.string(),
   color: z.string(),
   notes: z.string(),
 }).superRefine((value, ctx) => {
   if (value.type === "credit" && !value.statementBalance.trim()) ctx.addIssue({ code: "custom", path: ["statementBalance"], message: "Enter a statement balance." });
+  if (value.type === "credit" && Number(value.balance) < 0) ctx.addIssue({ code: "custom", path: ["balance"], message: "Credit card balance cannot be negative." });
 });
 type Fields = z.infer<typeof schema>;
 
-export function AccountModal({ account, userId, onClose, onSave }: { account?: Account; userId: string; onClose: () => void; onSave: (account: Account) => Promise<void> }) {
+export function AccountModal({ account, accounts, userId, onClose, onSave }: { account?: Account; accounts: Account[]; userId: string; onClose: () => void; onSave: (account: Account) => Promise<void> }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -39,9 +39,9 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
     defaultValues: {
       type: account?.type ?? "credit", name: account?.name ?? "", institution: account?.institution ?? "",
       balance: account ? String(account.balance) : "0", statementBalance: credit ? String(credit.statementBalance) : "0",
-      minimumPayment: credit?.minimumPayment?.toString() ?? "", availableCredit: credit?.availableCredit?.toString() ?? "",
-      creditLimit: credit?.creditLimit?.toString() ?? "", paymentsTowardStatement: credit?.paymentsTowardStatement?.toString() ?? "",
-      closingDate: credit?.closingDate ?? "", includeInNetWorth: account?.includeInNetWorth !== false,
+      minimumPayment: credit?.minimumPayment?.toString() ?? "",
+      creditLimit: credit?.creditLimit?.toString() ?? "", closingDate: credit?.closingDate ?? "",
+      paymentAccountId: credit?.paymentAccountId ?? "", includeInNetWorth: account?.includeInNetWorth !== false,
       dueDate: credit?.dueDate ?? "", color: credit?.color ?? "indigo", notes: account?.notes ?? "",
     },
   });
@@ -60,7 +60,7 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
     setSaving(true); setError("");
     const base = { id: account?.id ?? crypto.randomUUID(), userId, name: values.name.trim(), institution: values.institution.trim(), balance: Number(values.balance), notes: values.notes.trim(), createdAt: account?.createdAt ?? new Date().toISOString(), includeInNetWorth: values.includeInNetWorth };
     const result: Account = values.type === "credit"
-      ? { ...base, type: "credit", statementBalance: Number(values.statementBalance), minimumPayment: values.minimumPayment.trim() ? Number(values.minimumPayment) : undefined, availableCredit: values.availableCredit.trim() ? Number(values.availableCredit) : undefined, creditLimit: values.creditLimit.trim() ? Number(values.creditLimit) : undefined, paymentsTowardStatement: values.paymentsTowardStatement.trim() ? Number(values.paymentsTowardStatement) : undefined, closingDate: values.closingDate || undefined, dueDate: values.dueDate || undefined, color: values.color }
+      ? { ...base, type: "credit", statementBalance: Number(values.statementBalance), minimumPayment: values.minimumPayment.trim() ? Number(values.minimumPayment) : undefined, creditLimit: values.creditLimit.trim() ? Number(values.creditLimit) : undefined, closingDate: values.closingDate || undefined, paymentAccountId: values.paymentAccountId || undefined, dueDate: values.dueDate || undefined, color: values.color }
       : { ...base, type: values.type };
     try { await onSave(result); } catch { setError("Could not save your account. Please check browser storage and try again."); }
     finally { setSaving(false); }
@@ -78,10 +78,9 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
           <div><label className="field-label" htmlFor="statementBalance">Statement balance</label><input id="statementBalance" className="input" type="number" step="0.01" min="0" placeholder="0.00" aria-invalid={!!errors.statementBalance} aria-describedby={errors.statementBalance ? "statementBalance-error" : undefined} {...register("statementBalance")} />{errors.statementBalance && <p id="statementBalance-error" className="field-error">{errors.statementBalance.message}</p>}</div>
           <div><label className="field-label" htmlFor="minimumPayment">Minimum payment <span>optional</span></label><input id="minimumPayment" className="input" type="number" step="0.01" min="0" placeholder="0.00" aria-invalid={!!errors.minimumPayment} aria-describedby={errors.minimumPayment ? "minimumPayment-error" : undefined} {...register("minimumPayment")} />{errors.minimumPayment && <p id="minimumPayment-error" className="field-error">{errors.minimumPayment.message}</p>}</div>
           <div><label className="field-label" htmlFor="dueDate">Due date <span>optional</span></label><input id="dueDate" className="input" type="date" {...register("dueDate")} /></div>
-          <div><label className="field-label" htmlFor="availableCredit">Available credit <span>optional</span></label><input id="availableCredit" className="input" type="number" step="0.01" min="0" placeholder="0.00" aria-invalid={!!errors.availableCredit} aria-describedby={errors.availableCredit ? "availableCredit-error" : undefined} {...register("availableCredit")} />{errors.availableCredit && <p id="availableCredit-error" className="field-error">{errors.availableCredit.message}</p>}</div>
           <div><label className="field-label" htmlFor="creditLimit">Credit limit <span>optional</span></label><input id="creditLimit" className="input" type="number" step="0.01" min="0" aria-invalid={!!errors.creditLimit} aria-describedby={errors.creditLimit ? "creditLimit-error" : undefined} {...register("creditLimit")} />{errors.creditLimit && <p id="creditLimit-error" className="field-error">{errors.creditLimit.message}</p>}</div>
-          <div><label className="field-label" htmlFor="paymentsTowardStatement">Payments toward statement</label><input id="paymentsTowardStatement" className="input" type="number" step="0.01" min="0" aria-invalid={!!errors.paymentsTowardStatement} aria-describedby={errors.paymentsTowardStatement ? "paymentsTowardStatement-error" : undefined} {...register("paymentsTowardStatement")} />{errors.paymentsTowardStatement && <p id="paymentsTowardStatement-error" className="field-error">{errors.paymentsTowardStatement.message}</p>}</div>
           <div><label className="field-label" htmlFor="closingDate">Statement closing date</label><input id="closingDate" className="input" type="date" {...register("closingDate")} /></div>
+          <div className="full"><label className="field-label" htmlFor="paymentAccountId">Pay from account <span>optional</span></label><select className="input" id="paymentAccountId" {...register("paymentAccountId")}><option value="">No automatic payment account</option>{accounts.filter((item) => item.type === "checking" || item.type === "savings").map((item) => <option value={item.id} key={item.id}>{item.institution} - {item.name}</option>)}</select></div>
           <div><label className="field-label" htmlFor="color">Card theme</label><select id="color" className="input" {...register("color")}><option value="indigo">Indigo</option><option value="teal">Teal</option><option value="slate">Slate</option></select></div>
         </>}
         <div className="full"><label className="field-label" htmlFor="notes">Notes <span>optional</span></label><textarea id="notes" className="input textarea" placeholder="Anything you’d like to remember" {...register("notes")} /></div>

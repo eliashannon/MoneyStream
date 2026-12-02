@@ -1,4 +1,5 @@
-import type { Budget, Transaction } from "./types";
+import type { Account, Budget, Transaction } from "./types";
+import { isCashFlowExpense } from "./cash-flow.ts";
 
 export interface BudgetProgress extends Budget {
   spent: number;
@@ -8,21 +9,22 @@ export interface BudgetProgress extends Budget {
   transactionCount: number;
 }
 
-export function budgetProgress(budgets: Budget[], transactions: Transaction[], month: string): BudgetProgress[] {
+export function budgetProgress(budgets: Budget[], transactions: Transaction[], month: string, accounts: Account[] = []): BudgetProgress[] {
   const [year, monthNumber] = month.split("-").map(Number);
   const previousDate = new Date(year, monthNumber - 2, 1);
   const previousMonth = `${previousDate.getFullYear()}-${String(previousDate.getMonth() + 1).padStart(2, "0")}`;
   const spending = new Map<string, { amount: number; previous: number; count: number }>();
+  void accounts;
   for (const transaction of transactions) {
-    if (transaction.type !== "expense") continue;
+    if (!isCashFlowExpense(transaction)) continue;
     const transactionMonth = transaction.date.slice(0, 7);
     if (transactionMonth !== month && transactionMonth !== previousMonth) continue;
     const category = transaction.category.trim() || "Uncategorized";
     const current = spending.get(category) ?? { amount: 0, previous: 0, count: 0 };
     if (transactionMonth === month) {
-      current.amount += transaction.amount;
+      current.amount += transaction.type === "refund" ? -transaction.amount : transaction.amount;
       current.count += 1;
-    } else current.previous += transaction.amount;
+    } else current.previous += transaction.type === "refund" ? -transaction.amount : transaction.amount;
     spending.set(category, current);
   }
 

@@ -1,4 +1,5 @@
 import type { Account, Transaction } from "./types";
+import { cashFlowTotals } from "./cash-flow.ts";
 
 export type TransactionFilters = {
   search: string;
@@ -36,10 +37,13 @@ export function filterTransactions(transactions: Transaction[], accounts: Accoun
 
   return transactions.filter((item) => {
     const account = item.accountId ? accountById.get(item.accountId) : undefined;
-    return (!search || `${item.description} ${item.category} ${account?.name ?? ""}`.toLocaleLowerCase().includes(search))
-      && (!filters.accountId || item.accountId === filters.accountId)
-      && (!filters.accountType || account?.type === filters.accountType)
-      && (!filters.type || item.type === filters.type)
+    const destination = item.toAccountId ? accountById.get(item.toAccountId) : undefined;
+    const typeMatches = !filters.type
+      || (filters.type === "cardPurchase" ? item.type === "expense" && account?.type === "credit" : item.type === filters.type);
+    return (!search || `${item.description} ${item.category} ${account?.institution ?? ""} ${account?.name ?? ""} ${destination?.institution ?? ""} ${destination?.name ?? ""}`.toLocaleLowerCase().includes(search))
+      && (!filters.accountId || item.accountId === filters.accountId || item.toAccountId === filters.accountId)
+      && (!filters.accountType || account?.type === filters.accountType || destination?.type === filters.accountType)
+      && typeMatches
       && (!filters.category || item.category === filters.category)
       && (!filters.status || (filters.status === "unknown" ? !item.status : item.status === filters.status))
       && (!filters.recurring || (filters.recurring === "yes" ? item.recurring === true : item.recurring !== true))
@@ -59,8 +63,8 @@ export function filterTransactions(transactions: Transaction[], accounts: Accoun
   });
 }
 
-export function transactionSummary(transactions: Transaction[]) {
-  const income = transactions.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
-  const expenses = transactions.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0);
+export function transactionSummary(transactions: Transaction[], accounts: Account[] = []) {
+  void accounts;
+  const { income, expenses } = cashFlowTotals(transactions);
   return { income, expenses, net: income - expenses, count: transactions.length };
 }

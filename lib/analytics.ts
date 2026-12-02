@@ -3,15 +3,15 @@
  *
  * Conventions shared with lib/finance.ts:
  * - Transaction amounts are non-negative; `type` carries the direction.
- * - Only "income" and "expense" transactions count toward cash flow. Transfers and
- *   credit card payments ("payment") move money between accounts and are excluded,
- *   so a card purchase is counted once (as the expense) and never again when paid.
+ * - Income, expenses and refunds count toward cash flow. Card payments and internal
+ *   transfers are excluded, so purchases count once and never again when paid.
  * - Account balances are positive numbers. Credit cards and loans are liabilities;
  *   every other account type is an asset. Accounts with includeInNetWorth === false
  *   are left out of net worth and asset allocation.
  * - Dates are local calendar days as "YYYY-MM-DD" strings, which sort correctly.
  */
 import type { Account, BalanceSnapshot, SnapshotAccount, Transaction } from "./types";
+import { cashFlowTotals, isCashFlowExpense } from "./cash-flow.ts";
 
 export type RangePreset = "7d" | "30d" | "90d" | "6m" | "12m" | "ytd" | "all" | "custom";
 export type Interval = "day" | "week" | "month" | "quarter" | "year";
@@ -110,10 +110,10 @@ export function describeRange(range: DateRange): string {
 // ---------- Filtering ----------
 
 /** An empty account list means "all accounts". Unassigned transactions only appear for "all". */
-export function filterByAccounts<T extends { accountId?: string }>(items: T[], accountIds: string[]): T[] {
+export function filterByAccounts<T extends { accountId?: string; toAccountId?: string }>(items: T[], accountIds: string[]): T[] {
   if (!accountIds.length) return items;
   const wanted = new Set(accountIds);
-  return items.filter((item) => item.accountId !== undefined && wanted.has(item.accountId));
+  return items.filter((item) => (item.accountId !== undefined && wanted.has(item.accountId)) || (item.toAccountId !== undefined && wanted.has(item.toAccountId)));
 }
 
 export function inRange<T extends { date: string }>(items: T[], range: DateRange): T[] {
@@ -131,12 +131,9 @@ export function earliestDate(transactions: Transaction[], snapshots: BalanceSnap
 
 export interface Totals { income: number; expenses: number; net: number; count: number }
 
-export function totals(transactions: Transaction[]): Totals {
-  let income = 0, expenses = 0, count = 0;
-  for (const item of transactions) {
-    if (item.type === "income") { income += item.amount; count += 1; }
-    else if (item.type === "expense") { expenses += item.amount; count += 1; }
-  }
+export function totals(transactions: Transaction[], accounts: Account[] = []): Totals {
+  void accounts;
+  const { income, expenses, count } = cashFlowTotals(transactions);
   return { income: round(income), expenses: round(expenses), net: round(income - expenses), count };
 }
 
@@ -226,13 +223,14 @@ function bucketLabels(key: string, interval: Interval, multiYear: boolean): { la
 export interface CashFlowPoint extends Bucket { income: number; expenses: number; net: number }
 
 /** Income, expenses and net (income − expenses) per bucket. Empty buckets are zero, not missing. */
-export function cashFlowSeries(transactions: Transaction[], range: DateRange, interval: Interval): CashFlowPoint[] {
+export function cashFlowSeries(transactions: Transaction[], range: DateRange, interval: Interval, accounts: Account[] = []): CashFlowPoint[] {
   const sums = new Map<string, { income: number; expenses: number }>();
+  void accounts;
   for (const item of inRange(transactions, range)) {
-    if (item.type !== "income" && item.type !== "expense") continue;
+    if ((item.type !== "income" || (item.status && item.status !== "posted")) && !isCashFlowExpense(item)) continue;
     const key = bucketStart(item.date, interval);
     const entry = sums.get(key) ?? { income: 0, expenses: 0 };
-    if (item.type === "income") entry.income += item.amount; else entry.expenses += item.amount;
+    if (item.type === "income") entry.income += item.amount; else entry.expenses += item.type === "refund" ? -item.amount : item.amount;
     sums.set(key, entry);
   }
   return buckets(range, interval).map((bucket) => {
@@ -270,13 +268,14 @@ export interface CategorySlice { category: string; amount: number; share: number
  * explicit "Other" category and (when groupSmall) categories under `threshold` of
  * the total are folded into a final "Other" slice that lists its members.
  */
-export function spendingByCategory(transactions: Transaction[], slots: Map<string, number>, options: { groupSmall?: boolean; threshold?: number } = {}): { slices: CategorySlice[]; total: number } {
+export function spendingByCategory(transactions: Transaction[], slots: Map<string, number>, options: { groupSmall?: boolean; threshold?: number } = {}, accounts: Account[] = []): { slices: CategorySlice[]; total: number } {
   const threshold = options.threshold ?? 0.03;
   const byCategory = new Map<string, { amount: number; count: number }>();
+  void accounts;
   for (const item of transactions) {
-    if (item.type !== "expense") continue;
+    if (!isCashFlowExpense(item)) continue;
     const entry = byCategory.get(categoryOf(item)) ?? { amount: 0, count: 0 };
-    entry.amount += item.amount; entry.count += 1;
+    entry.amount += item.type === "refund" ? -item.amount : item.amount; entry.count += 1;
     byCategory.set(categoryOf(item), entry);
   }
   const total = [...byCategory.values()].reduce((sum, entry) => sum + entry.amount, 0);
@@ -412,10 +411,11 @@ export function comparisonRanges(preset: ComparisonPreset, now = new Date()): { 
 export interface ComparisonRow { category: string; current: number; previous: number; change: number }
 
 /** Expense totals per category in two periods. `categories` defaults to the 8 largest combined. */
-export function spendingComparison(transactions: Transaction[], ranges: { current: DateRange; previous: DateRange }, categories?: string[]): { rows: ComparisonRow[]; available: string[] } {
+export function spendingComparison(transactions: Transaction[], ranges: { current: DateRange; previous: DateRange }, categories?: string[], accounts: Account[] = []): { rows: ComparisonRow[]; available: string[] } {
+  void accounts;
   const sum = (range: DateRange) => {
     const map = new Map<string, number>();
-    for (const item of inRange(transactions, range)) if (item.type === "expense") map.set(categoryOf(item), (map.get(categoryOf(item)) ?? 0) + item.amount);
+    for (const item of inRange(transactions, range)) if (isCashFlowExpense(item)) map.set(categoryOf(item), (map.get(categoryOf(item)) ?? 0) + (item.type === "refund" ? -item.amount : item.amount));
     return map;
   };
   const current = sum(ranges.current);
