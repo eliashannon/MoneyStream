@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { GenerateTransactionsModal } from "@/components/dashboard/generate-transactions-modal";
 import { currency } from "@/lib/finance";
 import { filterTransactions, presetDates, transactionSummary, type DatePreset, type TransactionFilters } from "@/lib/transaction-filter";
 import { exportTransactionsCsv, importTransactionsCsv } from "@/lib/transaction-csv";
@@ -12,7 +13,7 @@ const initialFilters: Omit<TransactionFilters, "search"> = {
   accountId: "", accountType: "", type: "", category: "", status: "", recurring: "", startDate: "", endDate: "", minAmount: "", maxAmount: "", sort: "newest",
 };
 
-export function Transactions({ transactions, accounts, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onDeleteSelected, onImport }: {
+export function Transactions({ transactions, accounts, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onDeleteSelected, onImport, onGenerate }: {
   transactions: Transaction[];
   accounts: Account[];
   userId: string;
@@ -25,6 +26,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   onDelete: (item: Transaction) => void;
   onDeleteSelected: (items: Transaction[]) => Promise<boolean>;
   onImport: (items: Transaction[]) => Promise<void>;
+  onGenerate: (items: Transaction[]) => Promise<void>;
 }) {
   const [filters, setFilters] = useState(initialFilters);
   const [page, setPage] = useState(1);
@@ -36,6 +38,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionError, setSelectionError] = useState("");
   const [removingSelected, setRemovingSelected] = useState(false);
+  const [showGenerator, setShowGenerator] = useState(false);
   const filtered = useMemo(() => {
     const matches = filterTransactions(transactions, accounts, { ...filters, category: focusedCategories.length ? "" : filters.category, search });
     if (!focusedCategories.length) return matches;
@@ -107,7 +110,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   return <section className="workspace" id="transactions">
     <header className="page-head">
       <div><h1>Transactions</h1><p>Account balances are maintained manually. Transfers and card payments are excluded from cash flow.</p></div>
-      <div className="page-actions"><button className="button secondary small" onClick={exportCsv} disabled={!filtered.length}><Download size={16} aria-hidden /> Export filtered CSV</button><label className="button secondary small">{importing ? <><span className="button-spinner" aria-hidden="true" /> Importing...</> : <><Upload size={16} aria-hidden /> Import MoneyStream CSV</>}<input className="sr-only" type="file" accept=".csv,text/csv" disabled={importing} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importCsv(file); }} /></label><button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add transaction</button></div>
+      <div className="page-actions"><button className="button secondary small" onClick={exportCsv} disabled={!filtered.length}><Download size={16} aria-hidden /> Export filtered CSV</button><label className="button secondary small">{importing ? <><span className="button-spinner" aria-hidden="true" /> Importing...</> : <><Upload size={16} aria-hidden /> Import MoneyStream CSV</>}<input className="sr-only" type="file" accept=".csv,text/csv" disabled={importing} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importCsv(file); }} /></label><button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add transaction</button><button className="button secondary small generate-transactions-button" onClick={() => setShowGenerator(true)}><Sparkles size={16} aria-hidden /> Generate Transactions</button></div>
     </header>
     {csvError && <div role="alert" className="alert">{csvError}</div>}
     {csvMessage && <p role="status" className="status-message">{csvMessage}</p>}
@@ -164,5 +167,6 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
         ? <EmptyState icon={Search} title="No matching transactions." action={<button className="button secondary small" onClick={clearFilters}>Clear filters</button>}>Try a different search or remove some filters.</EmptyState>
         : <EmptyState icon={ArrowLeftRight} title="No transactions yet" action={<button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add transaction</button>}>Add a transaction or import a MoneyStream CSV to get started.</EmptyState>}
     </section>
+    {showGenerator && <GenerateTransactionsModal userId={userId} accounts={accounts} onClose={() => setShowGenerator(false)} onGenerate={onGenerate} />}
   </section>;
 }

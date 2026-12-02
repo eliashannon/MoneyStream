@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Run `npm run lint` or `npm run build` to validate the app. The calculation tests use `node --test lib/finance.test.mjs lib/analytics.test.mjs lib/transaction-filter.test.mjs lib/transaction-csv.test.mjs` and require Node.js 22.18 or newer. A production build can be started with `npm start`.
+Open [http://localhost:3000](http://localhost:3000). Run `npm run lint` or `npm run build` to validate the app. The calculation tests use `node --test lib/finance.test.mjs lib/analytics.test.mjs lib/transaction-filter.test.mjs lib/transaction-csv.test.mjs lib/transaction-generator.test.mjs` and require Node.js 22.18 or newer. A production build can be started with `npm start`.
 
 ## Local data
 
