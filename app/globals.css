@@ -728,6 +728,16 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 .settings-group.danger-zone h2 { color: var(--danger); }
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
 .settings-grid > .wide-row { grid-column: 1 / -1; }
+.category-add-form { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.category-add-form .input { flex: 1; }
+.category-custom-input { margin-top: var(--space-2); }
+.category-manager-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-5); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+.category-manager-list > li { display: flex; min-width: 0; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.category-manager-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.category-manager-usage { margin-left: auto; color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
+.category-manager-actions { display: flex; flex: none; }
+.category-edit-form { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-1); }
+.category-manager-empty { margin: var(--space-4) 0 0; color: var(--muted); font-size: var(--text-sm); }
 
 .workflow-tracker {
   display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(220px, 1.2fr); align-items: center; gap: var(--space-5);
@@ -1071,6 +1081,7 @@ button.viz-legend-item:disabled { cursor: default; }
   .finance-mobile-nav a svg { box-sizing: content-box; padding: 3px 14px; border-radius: var(--radius-pill); transition: background-color var(--duration); }
   .finance-mobile-nav a[aria-current="page"] svg { background: var(--mint); }
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .category-manager-list { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Phones */
@@ -1178,6 +1189,8 @@ button.viz-legend-item:disabled { cursor: default; }
   .pager .button { flex: 1; }
 
   .settings-group, .workflow-tracker { padding: var(--space-4); }
+  .category-add-form { align-items: stretch; flex-direction: column; }
+  .category-add-form .button { width: 100%; justify-content: center; }
   .more-workspace { gap: var(--space-3); }
   .more-links { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .more-link { min-height: 68px; padding: 10px 12px; }

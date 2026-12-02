@@ -3,17 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Budget } from "@/lib/types";
+import { CUSTOM_CATEGORY_VALUE } from "@/lib/categories";
 
-export function BudgetModal({ budget, userId, suggestions, existingCategories, onClose, onSave }: {
+export function BudgetModal({ budget, userId, categories, existingCategories, onClose, onSave }: {
   budget?: Budget;
   userId: string;
-  suggestions: string[];
+  categories: string[];
   existingCategories: string[];
   onClose: () => void;
   onSave: (budget: Budget) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [category, setCategory] = useState(budget?.category ?? "");
+  const [categoryChoice, setCategoryChoice] = useState(budget?.category && categories.some((item) => item.toLocaleLowerCase() === budget.category.toLocaleLowerCase()) ? budget.category : budget?.category ? CUSTOM_CATEGORY_VALUE : "");
+  const [customCategory, setCustomCategory] = useState(categoryChoice === CUSTOM_CATEGORY_VALUE ? budget?.category ?? "" : "");
   const [monthlyLimit, setMonthlyLimit] = useState(budget ? String(budget.monthlyLimit) : "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -32,7 +34,7 @@ export function BudgetModal({ budget, userId, suggestions, existingCategories, o
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = category.trim();
+    const name = (categoryChoice === CUSTOM_CATEGORY_VALUE ? customCategory : categoryChoice).trim();
     const amount = Number(monthlyLimit);
     if (!name || !Number.isFinite(amount) || amount <= 0) {
       setError("Enter a category and a monthly limit greater than zero.");
@@ -64,7 +66,7 @@ export function BudgetModal({ budget, userId, suggestions, existingCategories, o
     <div className="modal-head"><div><div className="form-kicker">MONTHLY PLAN</div><h2 id="budget-title">{budget ? "Edit budget" : "Create a budget"}</h2><p className="muted">Budgets track expenses without changing account balances.</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close"><X size={20} /></button></div>
     <form onSubmit={submit} onChange={() => setDirty(true)}>
       <div className="form-grid">
-        <div className="full"><label className="field-label" htmlFor="budget-category">Category</label><input id="budget-category" className="input" list="budget-categories" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="e.g. Housing" required /><datalist id="budget-categories">{suggestions.map((item) => <option value={item} key={item} />)}</datalist></div>
+        <div className="full"><label className="field-label" htmlFor="budget-category">Category</label><select id="budget-category" className="input" value={categoryChoice} onChange={(event) => setCategoryChoice(event.target.value)} required><option value="">Choose a category</option>{categories.map((item) => <option value={item} key={item}>{item}</option>)}<option value={CUSTOM_CATEGORY_VALUE}>Custom</option></select>{categoryChoice === CUSTOM_CATEGORY_VALUE && <input className="input category-custom-input" id="budget-custom-category" value={customCategory} onChange={(event) => setCustomCategory(event.target.value)} maxLength={60} placeholder="Enter a category" aria-label="Custom category" required />}</div>
         <div className="full"><label className="field-label" htmlFor="budget-limit">Monthly limit</label><div className="budget-amount-input"><span aria-hidden="true">$</span><input id="budget-limit" className="input" type="number" min="0.01" step="0.01" inputMode="decimal" value={monthlyLimit} onChange={(event) => setMonthlyLimit(event.target.value)} placeholder="0.00" required /></div></div>
       </div>
       {error && <div role="alert" className="alert">{error}</div>}

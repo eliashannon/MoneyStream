@@ -13,6 +13,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { RecordModal } from "./record-modal";
 import { Transactions } from "./transactions";
 import { GoalsWorkspace } from "./goals-workspace";
+import { CategoryManager } from "@/components/settings/category-manager";
 import { AnalyticsWorkspace } from "@/components/analytics/analytics-workspace";
 import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
@@ -125,6 +126,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [categoryNames, setCategoryNames] = useState<string[]>([]);
   const [snapshots, setSnapshots] = useState<BalanceSnapshot[]>([]);
   const [snapshotError, setSnapshotError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -180,12 +182,13 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const refresh = useCallback(async () => {
     const [nextAccounts, nextTransactions, nextGoals, nextBudgets] = await Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)]);
     setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets);
+    setCategoryNames(await storage.categories(session.userId, [...nextTransactions.map((item) => item.category), ...nextBudgets.map((item) => item.category)]));
     await syncSnapshots(nextAccounts);
   }, [session.userId, syncSnapshots]);
 
   useEffect(() => {
     Promise.all([storage.accounts(session.userId), storage.transactions(session.userId), storage.goals(session.userId), storage.budgets(session.userId)])
-      .then(async ([nextAccounts, nextTransactions, nextGoals, nextBudgets]) => { setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets); await syncSnapshots(nextAccounts); })
+      .then(async ([nextAccounts, nextTransactions, nextGoals, nextBudgets]) => { setAccounts(nextAccounts); setTransactions(nextTransactions); setGoals(nextGoals); setBudgets(nextBudgets); setCategoryNames(await storage.categories(session.userId, [...nextTransactions.map((item) => item.category), ...nextBudgets.map((item) => item.category)])); await syncSnapshots(nextAccounts); })
       .catch(() => setError("Could not load local data. Check your browser storage settings."))
       .finally(() => setLoading(false));
   }, [session.userId, syncSnapshots]);
@@ -243,6 +246,18 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
     await storage.saveBudget(budget);
     await refresh();
     setBudgetEditor(undefined);
+  }
+  async function addCategory(name: string) {
+    await storage.addCategory(session.userId, name);
+    await refresh();
+  }
+  async function renameCategory(oldName: string, newName: string) {
+    await storage.renameCategory(session.userId, oldName, newName);
+    await refresh();
+  }
+  async function deleteCategory(name: string) {
+    await storage.deleteCategory(session.userId, name);
+    await refresh();
   }
   async function remove(kind: "account" | "transaction" | "goal" | "budget", id: string, name: string) {
     const message = kind === "account"
@@ -330,7 +345,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   const yearStart = getOverviewRange("year").start;
   const yearStartBalance = snapshotNetPositionInRange(snapshots, { start: yearStart, end: yearStart });
   const currentBalance = netPosition(accounts);
-  const budgetSuggestions = [...new Set(transactions.filter((item) => item.type === "expense").map((item) => item.category.trim()).filter(Boolean))].sort();
+  const categoryUsage = Object.fromEntries(categoryNames.map((name) => [name, transactions.filter((item) => item.category.toLocaleLowerCase() === name.toLocaleLowerCase()).length + budgets.filter((item) => item.category.toLocaleLowerCase() === name.toLocaleLowerCase()).length]));
 
   return <div className="app-shell finance-shell">
     <aside className="sidebar">
@@ -395,7 +410,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
           <section className="finance-panel insight"><TrendingUp size={22} aria-hidden /><h2>Your cash flow</h2><p>{change >= 0 ? "Net cash flow is up" : "Net cash flow is down"} {currency.format(Math.abs(change))} compared with last month.</p><a className="button primary small" href="#analytics">View Details <ArrowRight size={15} aria-hidden /></a></section>
         </div>
         </div>
-        <div hidden={active !== "transactions"}><Transactions key={transactionFilterReset} transactions={transactions} accounts={accounts} userId={session.userId} search={search} setSearch={setSearch} focusedCategories={focusedCategories} setFocusedCategories={setFocusedCategories} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onDeleteSelected={removeSelectedTransactions} onImport={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} onGenerate={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were generated and saved, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
+        <div hidden={active !== "transactions"}><Transactions key={transactionFilterReset} transactions={transactions} accounts={accounts} categories={categoryNames} userId={session.userId} search={search} setSearch={setSearch} focusedCategories={focusedCategories} setFocusedCategories={setFocusedCategories} onAdd={() => setEditor({ kind: "transaction" })} onEdit={(item) => setEditor({ kind: "transaction", value: item })} onDelete={(item) => void remove("transaction", item.id, item.description)} onDeleteSelected={removeSelectedTransactions} onImport={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were imported, but the display could not be refreshed. Reload the page to see them."); } }} onGenerate={async (items) => { await storage.addTransactions(items); try { await refresh(); } catch { setError("Transactions were generated and saved, but the display could not be refreshed. Reload the page to see them."); } }} /></div>
         <div hidden={active !== "accounts"}><AccountsWorkspace accounts={accounts} onAdd={() => setAccountEditor(null)} onEdit={setAccountEditor} onDelete={(account) => void remove("account", account.id, account.name)} /></div>
         <div hidden={active !== "budgets"}><BudgetsWorkspace budgets={budgets} transactions={transactions} onAdd={() => setBudgetEditor(null)} onEdit={setBudgetEditor} onDelete={(budget) => void remove("budget", budget.id, budget.category)} /></div>
         <div hidden={active !== "goals"}><GoalsWorkspace goals={goals} onAdd={() => setEditor({ kind: "goal" })} onEdit={(goal) => setEditor({ kind: "goal", value: goal })} onDelete={(goal) => void remove("goal", goal.id, goal.name)} /></div>
@@ -415,6 +430,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
             <p className="finance-muted">Sign out of this local profile. Your records stay in this browser.</p>
             <div className="settings-actions"><button className="button secondary small" onClick={onSignOut}><LogOut size={16} aria-hidden /> Sign out</button></div>
           </section>
+          <CategoryManager categories={categoryNames} usage={categoryUsage} onAdd={addCategory} onRename={renameCategory} onDelete={deleteCategory} />
           <section className="settings-group wide-row" aria-labelledby="settings-data">
             <h2 id="settings-data">Data and privacy</h2>
             <p className="finance-muted">This prototype stores data in your browser without encryption. Do not enter bank credentials or sensitive financial information. Backups contain financial data in plain text. Import replaces this profile&apos;s accounts, transactions, budgets and goals, and clears its balance history.</p>
@@ -433,8 +449,8 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
     </div>
     <nav className="mobile-nav finance-mobile-nav" aria-label="Mobile navigation">{mobileNav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={mobileActive === id ? "page" : undefined}><Icon size={20} aria-hidden />{label}</a>)}</nav>
     {accountEditor !== undefined && <AccountModal account={accountEditor ?? undefined} userId={session.userId} onClose={() => setAccountEditor(undefined)} onSave={saveAccount} />}
-    {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
-    {budgetEditor !== undefined && <BudgetModal budget={budgetEditor ?? undefined} userId={session.userId} suggestions={budgetSuggestions} existingCategories={budgets.filter((budget) => budget.id !== budgetEditor?.id).map((budget) => budget.category)} onClose={() => setBudgetEditor(undefined)} onSave={saveBudget} />}
+    {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} categories={categoryNames} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
+    {budgetEditor !== undefined && <BudgetModal budget={budgetEditor ?? undefined} userId={session.userId} categories={categoryNames} existingCategories={budgets.filter((budget) => budget.id !== budgetEditor?.id).map((budget) => budget.category)} onClose={() => setBudgetEditor(undefined)} onSave={saveBudget} />}
   </div>;
 }
 

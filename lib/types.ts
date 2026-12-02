@@ -101,3 +101,9 @@ export interface Budget {
   monthlyLimit: number;
   createdAt: string;
 }
+
+export interface CategoryList {
+  id: string;
+  userId: string;
+  names: string[];
+}

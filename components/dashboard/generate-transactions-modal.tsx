@@ -6,11 +6,13 @@ import { currency } from "@/lib/finance";
 import { transactionBalanceDelta } from "@/lib/transaction-balance";
 import { generateTransactionDates, type TransactionFrequency } from "@/lib/transaction-generator";
 import { accountPickerLabel } from "@/lib/account-labels";
+import { CUSTOM_CATEGORY_VALUE } from "@/lib/categories";
 import type { Account, Transaction } from "@/lib/types";
 
 type Props = {
   userId: string;
   accounts: Account[];
+  categories: string[];
   onClose: () => void;
   onGenerate: (transactions: Transaction[]) => Promise<void>;
 };
@@ -19,13 +21,14 @@ function localDateValue(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerate }: Props) {
+export function GenerateTransactionsModal({ userId, accounts, categories, onClose, onGenerate }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const today = localDateValue(new Date());
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [type, setType] = useState<Transaction["type"]>("expense");
   const [category, setCategory] = useState("");
+  const [categoryChoice, setCategoryChoice] = useState("");
   const [status, setStatus] = useState<Transaction["status"] | "">("posted");
   const [accountId, setAccountId] = useState("");
   const [startDate, setStartDate] = useState(today);
@@ -67,7 +70,8 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const parsedAmount = Number(amount);
-    if (!description.trim() || !category.trim() || !Number.isFinite(parsedAmount) || parsedAmount < 0 || !accounts.some((account) => account.id === accountId)) {
+    const selectedCategory = categoryChoice === CUSTOM_CATEGORY_VALUE ? category.trim() : categoryChoice;
+    if (!description.trim() || !selectedCategory || !Number.isFinite(parsedAmount) || parsedAmount < 0 || !accounts.some((account) => account.id === accountId)) {
       setError("Enter a description, valid amount, category, and account.");
       return;
     }
@@ -82,7 +86,7 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
       description: description.trim(),
       amount: parsedAmount,
       type,
-      category: category.trim(),
+      category: selectedCategory,
       status: status || undefined,
       accountId,
       date,
@@ -109,7 +113,7 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
         <div className="full"><label className="field-label" htmlFor="generated-description">Description</label><input className="input" id="generated-description" value={description} onChange={(event) => setDescription(event.target.value)} required /></div>
         <div><label className="field-label" htmlFor="generated-amount">Amount</label><input className="input" id="generated-amount" type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} required /></div>
         <div><label className="field-label" htmlFor="generated-type">Type</label><select className="input" id="generated-type" value={type} onChange={(event) => setType(event.target.value as Transaction["type"])}><option value="expense">Expense</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="payment">Credit card payment</option></select></div>
-        <div><label className="field-label" htmlFor="generated-category">Category</label><input className="input" id="generated-category" value={category} onChange={(event) => setCategory(event.target.value)} required /></div>
+        <div><label className="field-label" htmlFor="generated-category">Category</label><select className="input" id="generated-category" value={categoryChoice} onChange={(event) => setCategoryChoice(event.target.value)} required><option value="">Choose a category</option>{categories.map((name) => <option value={name} key={name}>{name}</option>)}<option value={CUSTOM_CATEGORY_VALUE}>Custom</option></select>{categoryChoice === CUSTOM_CATEGORY_VALUE && <input className="input category-custom-input" id="generated-custom-category" value={category} onChange={(event) => setCategory(event.target.value)} maxLength={60} placeholder="Enter a category" aria-label="Custom category" required />}</div>
         <div><label className="field-label" htmlFor="generated-status">Status</label><select className="input" id="generated-status" value={status} onChange={(event) => setStatus(event.target.value as Transaction["status"] | "")}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>
         <div className="full"><label className="field-label" htmlFor="generated-account">Account</label><select className="input" id="generated-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} required disabled={!accounts.length}><option value="">Choose an account</option>{accounts.map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>
 

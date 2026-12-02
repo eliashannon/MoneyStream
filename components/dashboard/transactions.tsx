@@ -14,9 +14,10 @@ const initialFilters: Omit<TransactionFilters, "search"> = {
   accountId: "", accountType: "", type: "", category: "", status: "", recurring: "", startDate: "", endDate: "", minAmount: "", maxAmount: "", sort: "newest",
 };
 
-export function Transactions({ transactions, accounts, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onDeleteSelected, onImport, onGenerate }: {
+export function Transactions({ transactions, accounts, categories, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onDeleteSelected, onImport, onGenerate }: {
   transactions: Transaction[];
   accounts: Account[];
+  categories: string[];
   userId: string;
   search: string;
   setSearch: (value: string) => void;
@@ -54,7 +55,6 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   const hasSelectionOutsideFilter = selectedTransactions.some((item) => !filteredIds.has(item.id));
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const categories = [...new Set(transactions.map((item) => item.category).filter(Boolean))].sort();
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const dateError = Boolean(filters.startDate && filters.endDate && filters.startDate > filters.endDate);
   const amountError = filters.minAmount !== "" && filters.maxAmount !== "" && Number(filters.minAmount) > Number(filters.maxAmount);
@@ -173,6 +173,6 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
         ? <EmptyState icon={Search} title="No matching transactions." action={<button className="button secondary small" onClick={clearFilters}>Clear filters</button>}>Try a different search or remove some filters.</EmptyState>
         : <EmptyState icon={ArrowLeftRight} title="No transactions yet" action={<button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add transaction</button>}>Add a transaction or import a MoneyStream CSV to get started.</EmptyState>}
     </section>
-    {showGenerator && <GenerateTransactionsModal userId={userId} accounts={accounts} onClose={() => setShowGenerator(false)} onGenerate={onGenerate} />}
+    {showGenerator && <GenerateTransactionsModal userId={userId} accounts={accounts} categories={categories} onClose={() => setShowGenerator(false)} onGenerate={onGenerate} />}
   </section>;
 }

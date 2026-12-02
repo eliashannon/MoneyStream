@@ -4,20 +4,25 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Account, Goal, Transaction } from "@/lib/types";
 import { accountPickerLabel } from "@/lib/account-labels";
+import { CUSTOM_CATEGORY_VALUE } from "@/lib/categories";
 
 type Props = {
   userId: string;
   accounts: Account[];
+  categories: string[];
   record: { kind: "goal"; value?: Goal } | { kind: "transaction"; value?: Transaction };
   onClose: () => void;
   onSave: (record: Goal | Transaction) => Promise<void>;
 };
 
-export function RecordModal({ userId, accounts, record, onClose, onSave }: Props) {
+export function RecordModal({ userId, accounts, categories, record, onClose, onSave }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const initialCategory = record.kind === "transaction" ? record.value?.category ?? "" : "";
+  const [categoryChoice, setCategoryChoice] = useState(initialCategory && categories.some((item) => item.toLocaleLowerCase() === initialCategory.toLocaleLowerCase()) ? initialCategory : initialCategory ? CUSTOM_CATEGORY_VALUE : "");
+  const [customCategory, setCustomCategory] = useState(categoryChoice === CUSTOM_CATEGORY_VALUE ? initialCategory : "");
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
@@ -36,14 +41,21 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
     const second = Number(data.get("second"));
     const name = String(data.get("name") ?? "").trim();
     const monthlyTarget = String(data.get("monthlyTarget") ?? "").trim();
+    const category = String(data.get("category") ?? "") === CUSTOM_CATEGORY_VALUE
+      ? String(data.get("customCategory") ?? "").trim()
+      : String(data.get("category") ?? "").trim();
     if (!name || !Number.isFinite(amount) || amount < 0 || (record.kind === "goal" && (!Number.isFinite(second) || second <= 0 || (monthlyTarget !== "" && (!Number.isFinite(Number(monthlyTarget)) || Number(monthlyTarget) < 0))))) {
       setError("Enter a name and valid amounts. Goal targets must be greater than zero.");
+      return;
+    }
+    if (record.kind === "transaction" && !category) {
+      setError("Choose a category or enter a custom category.");
       return;
     }
     const id = record.value?.id ?? crypto.randomUUID();
     const result: Goal | Transaction = record.kind === "goal"
       ? { id, userId, name, current: amount, target: second, description: String(data.get("description") ?? "").trim() || undefined, category: String(data.get("goalCategory") ?? "").trim() || undefined, targetDate: String(data.get("targetDate") ?? "") || undefined, monthlyTarget: monthlyTarget ? Number(monthlyTarget) : undefined, paused: data.get("paused") === "on" }
-      : { id, userId, description: name, amount, category: String(data.get("category") ?? "").trim(), type: data.get("type") as Transaction["type"], date: String(data.get("date")), accountId: String(data.get("accountId") || "") || undefined, notes: String(data.get("notes") ?? "").trim() || undefined, recurring: data.get("recurring") === "on", status: data.get("status") === "pending" ? "pending" : data.get("status") === "posted" ? "posted" : undefined };
+      : { id, userId, description: name, amount, category, type: data.get("type") as Transaction["type"], date: String(data.get("date")), accountId: String(data.get("accountId") || "") || undefined, notes: String(data.get("notes") ?? "").trim() || undefined, recurring: data.get("recurring") === "on", status: data.get("status") === "pending" ? "pending" : data.get("status") === "posted" ? "posted" : undefined };
     setSaving(true);
     setError("");
     try { await onSave(result); } catch { setError("Could not save this record. Check your browser storage and try again."); }
@@ -65,7 +77,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
           <label className="check-row"><input type="checkbox" name="paused" defaultChecked={record.value?.paused} /> Pause this goal</label>
         </> : <>
           <div><label className="field-label" htmlFor="record-type">Type</label><select className="input" id="record-type" name="type" defaultValue={record.value?.type ?? "expense"}><option value="expense">Expense</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="payment">Credit card payment</option></select></div>
-          <div><label className="field-label" htmlFor="record-category">Category</label><input className="input" id="record-category" name="category" required defaultValue={record.value?.category} /></div>
+          <div><label className="field-label" htmlFor="record-category">Category</label><select className="input" id="record-category" name="category" value={categoryChoice} onChange={(event) => setCategoryChoice(event.target.value)} required><option value="">Choose a category</option>{categories.map((category) => <option value={category} key={category}>{category}</option>)}<option value={CUSTOM_CATEGORY_VALUE}>Custom</option></select>{categoryChoice === CUSTOM_CATEGORY_VALUE && <input className="input category-custom-input" id="record-custom-category" name="customCategory" value={customCategory} onChange={(event) => setCustomCategory(event.target.value)} maxLength={60} placeholder="Enter a category" aria-label="Custom category" required />}</div>
           <div><label className="field-label" htmlFor="record-date">Date</label><input className="input" id="record-date" name="date" type="date" required defaultValue={record.value?.date ?? new Date().toLocaleDateString("en-CA")} /></div>
           <div className="full"><label className="field-label" htmlFor="record-account">Account <span>optional</span></label><select className="input" id="record-account" name="accountId" defaultValue={record.value?.accountId ?? ""}><option value="">None</option>{accounts.map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>
           <div><label className="field-label" htmlFor="record-status">Status</label><select className="input" id="record-status" name="status" defaultValue={record.value ? record.value.status ?? "" : "posted"}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>

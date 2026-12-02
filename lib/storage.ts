@@ -1,17 +1,18 @@
-import { Account, ActivityEvent, BalanceSnapshot, Budget, Goal, Transaction, User } from "./types";
+import { Account, ActivityEvent, BalanceSnapshot, Budget, CategoryList, Goal, Transaction, User } from "./types";
 import { accountBalanceAfterTransactions } from "./transaction-balance";
+import { addCategoryName, DEFAULT_CATEGORIES, deleteCategoryName, renameCategoryName, uniqueCategoryNames } from "./categories";
 import { z } from "zod";
 
 // This adapter is the browser-only boundary to replace with a backend repository later.
 const DB_NAME = "moneystream";
-const STORES = ["users", "accounts", "activity", "transactions", "goals", "budgets", "balanceSnapshots"] as const;
+const STORES = ["users", "accounts", "activity", "transactions", "goals", "budgets", "balanceSnapshots", "categoryLists"] as const;
 type Store = (typeof STORES)[number];
 let opening: Promise<IDBDatabase> | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (!opening) {
     opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 6);
+      const request = indexedDB.open(DB_NAME, 7);
       request.onupgradeneeded = (event) => {
         const db = request.result;
         for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
@@ -67,9 +68,10 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
 
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(["accounts", "transactions"], "readwrite");
+    const tx = db.transaction(["accounts", "transactions", "categoryLists"], "readwrite");
     const accounts = tx.objectStore("accounts");
     const transactions = tx.objectStore("transactions");
+    const categoryLists = tx.objectStore("categoryLists");
     const previousById = new Map<string, Transaction>();
     let failure: Error | undefined;
     let pendingTransactions = addOnly ? 0 : ids.length;
@@ -106,8 +108,38 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
         }
       };
 
+      const persistCategories = () => {
+        const byUser = new Map<string, string[]>();
+        for (const item of upserts) {
+          const names = byUser.get(item.userId) ?? [];
+          names.push(item.category);
+          byUser.set(item.userId, names);
+        }
+        if (!byUser.size) {
+          applyRecords();
+          return;
+        }
+
+        let pendingLists = byUser.size;
+        for (const [userId, newNames] of byUser) {
+          const request = categoryLists.get(userId);
+          request.onsuccess = () => {
+            if (failure) return;
+            const existing = request.result as CategoryList | undefined;
+            categoryLists.put({
+              id: userId,
+              userId,
+              names: uniqueCategoryNames([...(existing?.names ?? DEFAULT_CATEGORIES), ...newNames]),
+            } satisfies CategoryList);
+            pendingLists -= 1;
+            if (!pendingLists) applyRecords();
+          };
+          request.onerror = () => abort(request.error ?? new Error("Could not read the category list."));
+        }
+      };
+
       if (!pendingAccounts) {
-        applyRecords();
+        persistCategories();
         return;
       }
 
@@ -129,7 +161,7 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
           const balance = accountBalanceAfterTransactions(account, changes.previous, changes.next);
           if (balance !== account.balance) accounts.put({ ...account, balance });
           pendingAccounts -= 1;
-          if (pendingAccounts === 0) applyRecords();
+          if (pendingAccounts === 0) persistCategories();
         };
         request.onerror = () => abort(request.error ?? new Error("Could not read the transaction account."));
       }
@@ -209,8 +241,163 @@ export const storage = {
   saveGoal: (item: Goal) => write("goals", item),
   deleteGoal: (id: string) => write("goals", id, true),
   budgets: async (userId: string) => (await all<Budget>("budgets")).filter((item) => item.userId === userId),
-  saveBudget: (item: Budget) => write("budgets", item),
+  saveBudget: async (item: Budget) => {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["budgets", "categoryLists"], "readwrite");
+      const lists = tx.objectStore("categoryLists");
+      const request = lists.get(item.userId);
+      request.onsuccess = () => {
+        const existing = request.result as CategoryList | undefined;
+        lists.put({
+          id: item.userId,
+          userId: item.userId,
+          names: uniqueCategoryNames([...(existing?.names ?? DEFAULT_CATEGORIES), item.category]),
+        } satisfies CategoryList);
+        tx.objectStore("budgets").put(item);
+      };
+      request.onerror = () => tx.abort();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Could not save the budget category."));
+      tx.onabort = () => reject(tx.error ?? request.error ?? new Error("Could not save the budget category."));
+    });
+  },
   deleteBudget: (id: string) => write("budgets", id, true),
+  categories: async (userId: string, existingNames: string[] = []) => {
+    const db = await openDatabase();
+    return new Promise<string[]>((resolve, reject) => {
+      const tx = db.transaction("categoryLists", "readwrite");
+      const store = tx.objectStore("categoryLists");
+      const request = store.get(userId);
+      let names: string[] = [];
+      request.onsuccess = () => {
+        const existing = request.result as CategoryList | undefined;
+        names = existing
+          ? uniqueCategoryNames(existing.names)
+          : uniqueCategoryNames([...DEFAULT_CATEGORIES, ...existingNames]);
+        if (!existing) store.put({ id: userId, userId, names } satisfies CategoryList);
+      };
+      request.onerror = () => tx.abort();
+      tx.oncomplete = () => resolve(names);
+      tx.onerror = () => reject(tx.error ?? new Error("Could not load categories."));
+      tx.onabort = () => reject(tx.error ?? request.error ?? new Error("Could not load categories."));
+    });
+  },
+  addCategory: async (userId: string, name: string) => {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("categoryLists", "readwrite");
+      const store = tx.objectStore("categoryLists");
+      const request = store.get(userId);
+      let failure: Error | undefined;
+      request.onsuccess = () => {
+        const existing = request.result as CategoryList | undefined;
+        try {
+          const names = addCategoryName(existing?.names ?? DEFAULT_CATEGORIES, name);
+          store.put({ id: userId, userId, names } satisfies CategoryList);
+        } catch (error) {
+          failure = error instanceof Error ? error : new Error("Could not add the category.");
+          tx.abort();
+        }
+      };
+      request.onerror = () => { failure = request.error ?? new Error("Could not read the category list."); tx.abort(); };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not add the category."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Could not add the category."));
+    });
+  },
+  renameCategory: async (userId: string, oldName: string, newName: string) => {
+    const normalized = newName.trim();
+    if (!normalized) throw new Error("Enter a category name.");
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["categoryLists", "transactions", "budgets"], "readwrite");
+      const lists = tx.objectStore("categoryLists");
+      const listRequest = lists.get(userId);
+      const transactionRequest = tx.objectStore("transactions").getAll();
+      const budgetRequest = tx.objectStore("budgets").getAll();
+      let remaining = 3;
+      let failure: Error | undefined;
+      let done = false;
+      const abort = (error: Error) => {
+        failure = error;
+        tx.abort();
+      };
+      const apply = () => {
+        if (--remaining || done) return;
+        const list = listRequest.result as CategoryList | undefined;
+        let names: string[];
+        try {
+          names = renameCategoryName(list?.names ?? DEFAULT_CATEGORIES, oldName, normalized);
+        } catch (error) {
+          return abort(error instanceof Error ? error : new Error("Could not rename the category."));
+        }
+        lists.put({ id: userId, userId, names } satisfies CategoryList);
+        for (const item of transactionRequest.result as Transaction[]) {
+          if (item.userId === userId && item.category.toLocaleLowerCase() === oldName.toLocaleLowerCase()) {
+            tx.objectStore("transactions").put({ ...item, category: normalized });
+          }
+        }
+        for (const item of budgetRequest.result as Budget[]) {
+          if (item.userId === userId && item.category.toLocaleLowerCase() === oldName.toLocaleLowerCase()) {
+            tx.objectStore("budgets").put({ ...item, category: normalized });
+          }
+        }
+        done = true;
+      };
+      listRequest.onsuccess = apply;
+      transactionRequest.onsuccess = apply;
+      budgetRequest.onsuccess = apply;
+      listRequest.onerror = () => abort(listRequest.error ?? new Error("Could not read the category list."));
+      transactionRequest.onerror = () => abort(transactionRequest.error ?? new Error("Could not read transactions."));
+      budgetRequest.onerror = () => abort(budgetRequest.error ?? new Error("Could not read budgets."));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not rename the category."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Could not rename the category."));
+    });
+  },
+  deleteCategory: async (userId: string, name: string) => {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["categoryLists", "transactions", "budgets"], "readwrite");
+      const lists = tx.objectStore("categoryLists");
+      const listRequest = lists.get(userId);
+      const transactionRequest = tx.objectStore("transactions").getAll();
+      const budgetRequest = tx.objectStore("budgets").getAll();
+      let remaining = 3;
+      let failure: Error | undefined;
+      let done = false;
+      const abort = (error: Error) => {
+        failure = error;
+        tx.abort();
+      };
+      const apply = () => {
+        if (--remaining || done) return;
+        const matches = (item: { userId: string; category: string }) => item.userId === userId && item.category.toLocaleLowerCase() === name.toLocaleLowerCase();
+        if ((transactionRequest.result as Transaction[]).some(matches) || (budgetRequest.result as Budget[]).some(matches)) {
+          return abort(new Error("This category is used by a transaction or budget. Rename it instead."));
+        }
+        const list = listRequest.result as CategoryList | undefined;
+        let names: string[];
+        try {
+          names = deleteCategoryName(list?.names ?? DEFAULT_CATEGORIES, name);
+        } catch (error) {
+          return abort(error instanceof Error ? error : new Error("Could not delete the category."));
+        }
+        lists.put({ id: userId, userId, names } satisfies CategoryList);
+        done = true;
+      };
+      listRequest.onsuccess = apply;
+      transactionRequest.onsuccess = apply;
+      budgetRequest.onsuccess = apply;
+      listRequest.onerror = () => abort(listRequest.error ?? new Error("Could not read the category list."));
+      transactionRequest.onerror = () => abort(transactionRequest.error ?? new Error("Could not read transactions."));
+      budgetRequest.onerror = () => abort(budgetRequest.error ?? new Error("Could not read budgets."));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not delete the category."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Could not delete the category."));
+    });
+  },
   snapshots: async (userId: string) => (await all<BalanceSnapshot>("balanceSnapshots")).filter((item) => item.userId === userId).sort((a, b) => a.date.localeCompare(b.date)),
   /** Records today's balances for every account, replacing any earlier recording from the same day. */
   recordSnapshot: (userId: string, accounts: Account[], date = localDate()) => write("balanceSnapshots", {
@@ -254,17 +441,22 @@ const goalSchema = z.object({
   monthlyTarget: money.nonnegative().optional(), paused: z.boolean().optional(),
 });
 const budgetSchema = z.object({ id: z.string().min(1), userId: z.string(), category: z.string().trim().min(1), monthlyLimit: money.positive(), createdAt: z.string() });
-const backupSchema = z.object({ version: z.literal(1), accounts: z.array(accountSchema), transactions: z.array(transactionSchema), goals: z.array(goalSchema), budgets: z.array(budgetSchema).optional() });
+const backupSchema = z.object({ version: z.literal(1), accounts: z.array(accountSchema), transactions: z.array(transactionSchema), goals: z.array(goalSchema), budgets: z.array(budgetSchema).optional(), categoryNames: z.array(z.string().trim().min(1)).optional() });
 
 export async function exportBackup(userId: string) {
-  const [accounts, transactions, goals, budgets] = await Promise.all([storage.accounts(userId), storage.transactions(userId), storage.goals(userId), storage.budgets(userId)]);
-  return { version: 1 as const, accounts, transactions, goals, budgets };
+  const [accounts, transactions, goals, budgets, categoryNames] = await Promise.all([storage.accounts(userId), storage.transactions(userId), storage.goals(userId), storage.budgets(userId), storage.categories(userId)]);
+  return { version: 1 as const, accounts, transactions, goals, budgets, categoryNames };
 }
 
 export async function replaceFinancialData(userId: string, input: unknown) {
   const backup = backupSchema.parse(input);
   const ids = new Set(backup.accounts.map((item) => item.id));
   const budgets = backup.budgets ?? [];
+  const categoryNames = uniqueCategoryNames([
+    ...(backup.categoryNames ?? DEFAULT_CATEGORIES),
+    ...backup.transactions.map((item) => item.category),
+    ...budgets.map((item) => item.category),
+  ]);
   if (ids.size !== backup.accounts.length || new Set(backup.transactions.map((item) => item.id)).size !== backup.transactions.length || new Set(backup.goals.map((item) => item.id)).size !== backup.goals.length || new Set(budgets.map((item) => item.id)).size !== budgets.length || backup.transactions.some((item) => item.accountId && !ids.has(item.accountId))) {
     throw new Error("Backup contains duplicate IDs or references a missing account.");
   }
@@ -278,13 +470,14 @@ export async function replaceFinancialData(userId: string, input: unknown) {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     // Balance history describes the records being replaced, so it is cleared with them.
-    const tx = db.transaction(["accounts", "transactions", "goals", "budgets", "activity", "balanceSnapshots"], "readwrite");
-    for (const name of ["accounts", "transactions", "goals", "budgets", "activity", "balanceSnapshots"] as const) {
+    const tx = db.transaction(["accounts", "transactions", "goals", "budgets", "activity", "balanceSnapshots", "categoryLists"], "readwrite");
+    for (const name of ["accounts", "transactions", "goals", "budgets", "activity", "balanceSnapshots", "categoryLists"] as const) {
       const store = tx.objectStore(name);
       const request = store.getAll();
       request.onsuccess = () => {
         for (const item of request.result as { id: string; userId: string }[]) if (item.userId === userId) store.delete(item.id);
         if (name === "accounts" || name === "transactions" || name === "goals" || name === "budgets") for (const item of records[name]) store.put(item);
+        if (name === "categoryLists") store.put({ id: userId, userId, names: categoryNames } satisfies CategoryList);
       };
     }
     tx.oncomplete = () => resolve();
