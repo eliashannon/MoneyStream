@@ -122,8 +122,13 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
       };
 
       const applyBalanceChanges = () => {
-        for (const id of deleteIds) addBalanceChange(previousById.get(id), "previous");
-        for (const item of upserts) addBalanceChange(item, "next");
+        for (const id of deleteIds) {
+          if (!upsertIds.has(id)) addBalanceChange(previousById.get(id), "previous");
+        }
+        for (const item of upserts) {
+          addBalanceChange(previousById.get(item.id), "previous");
+          addBalanceChange(item, "next");
+        }
 
         const accountIds = [...new Set([
           ...balanceChanges.keys(),
@@ -233,10 +238,10 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
         request.onsuccess = () => {
           if (failure) return;
           for (const item of request.result as Transaction[]) {
-            if (item.type !== "payment" || !item.sourceTransactionId || !replaceSources.has(item.sourceTransactionId) || upsertIds.has(item.id)) continue;
+            if (item.type !== "payment" || !item.sourceTransactionId || !replaceSources.has(item.sourceTransactionId) || upsertIds.has(item.id) || deleteIds.has(item.id)) continue;
             previousById.set(item.id, item);
-            if (item.status === "posted" && deleteIds.has(item.sourceTransactionId)) {
-              upserts.push({ ...item, sourceTransactionId: undefined });
+            if (deleteIds.has(item.sourceTransactionId)) {
+              deleteIds.add(item.id);
             } else if (item.status !== "posted") {
               deleteIds.add(item.id);
             }

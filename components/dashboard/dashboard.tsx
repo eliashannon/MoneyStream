@@ -307,12 +307,15 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
     if (!items.length || !window.confirm(`Remove ${items.length} selected transaction${items.length === 1 ? "" : "s"}? This cannot be undone.`)) return false;
     try {
       await storage.deleteTransactions(items.map((item) => item.id));
-      await refresh();
-      return true;
-    } catch {
-      setError("Could not remove the selected transactions. Check your browser storage and try again.");
+    } catch (error) {
+      const reason = error instanceof Error ? ` ${error.message}` : "";
+      setError(`Could not remove the selected transactions.${reason} Check your browser storage and try again.`);
       return false;
     }
+    try { await refresh(); } catch {
+      setError("The selected transactions were removed, but the display could not be refreshed. Reload the page to see the changes.");
+    }
+    return true;
   }
   async function download() {
     try {
