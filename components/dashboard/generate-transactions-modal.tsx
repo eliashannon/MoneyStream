@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
+import { currency } from "@/lib/finance";
+import { transactionBalanceDelta } from "@/lib/transaction-balance";
 import { generateTransactionDates, type TransactionFrequency } from "@/lib/transaction-generator";
 import type { Account, Transaction } from "@/lib/types";
 
@@ -45,6 +47,15 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
       return { dates: [], error: reason instanceof Error ? reason.message : "Could not create this schedule." };
     }
   }, [startDate, endDate, frequency]);
+  const selectedAccount = accounts.find((account) => account.id === accountId);
+  const parsedAmount = Number(amount);
+  const generatedTotal = Number.isFinite(parsedAmount) ? parsedAmount * schedule.dates.length : 0;
+  const balanceDeltaCents = selectedAccount && Number.isFinite(parsedAmount)
+    ? Math.round(transactionBalanceDelta({ type, status: status || undefined, amount: parsedAmount }, selectedAccount) * 100) * schedule.dates.length
+    : 0;
+  const projectedBalance = selectedAccount
+    ? (Math.round(selectedAccount.balance * 100) + balanceDeltaCents) / 100
+    : undefined;
 
   function requestClose() {
     if (generating) return;
@@ -110,7 +121,7 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
           </div>
           {schedule.error
             ? <p role="alert" className="field-error generate-schedule-message">{schedule.error}</p>
-            : <p className="form-note generate-schedule-message" aria-live="polite">{schedule.dates.length} transaction{schedule.dates.length === 1 ? "" : "s"} will be created and marked recurring. Posted income and expenses will update the selected account balance.</p>}
+            : <p className="form-note generate-schedule-message" aria-live="polite">{schedule.dates.length} transaction{schedule.dates.length === 1 ? "" : "s"} · {currency.format(generatedTotal)} total. {projectedBalance === undefined ? "Choose an account to preview its balance." : <>Estimated account balance: {currency.format(projectedBalance)} ({balanceDeltaCents >= 0 ? "+" : "−"}{currency.format(Math.abs(balanceDeltaCents) / 100)} impact).</>} Account balances show the net effect, not the transaction total.</p>}
         </fieldset>
       </div>
       {!accounts.length && <div role="alert" className="alert">Add an account before generating transactions.</div>}

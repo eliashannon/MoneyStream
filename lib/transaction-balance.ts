@@ -1,6 +1,6 @@
 import type { Account, Transaction } from "./types";
 
-export function transactionBalanceDelta(transaction: Transaction, account: Account): number {
+export function transactionBalanceDelta(transaction: Pick<Transaction, "status" | "type" | "amount">, account: Account): number {
   if (transaction.status !== "posted" || (transaction.type !== "income" && transaction.type !== "expense")) return 0;
   const isLiability = account.type === "credit" || account.type === "loan";
   const direction = transaction.type === "income" ? 1 : -1;
