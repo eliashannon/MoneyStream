@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { currency } from "@/lib/finance";
 import { filterTransactions, presetDates, transactionSummary, type DatePreset, type TransactionFilters } from "@/lib/transaction-filter";
@@ -12,7 +12,7 @@ const initialFilters: Omit<TransactionFilters, "search"> = {
   accountId: "", accountType: "", type: "", category: "", status: "", recurring: "", startDate: "", endDate: "", minAmount: "", maxAmount: "", sort: "newest",
 };
 
-export function Transactions({ transactions, accounts, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onImport }: {
+export function Transactions({ transactions, accounts, userId, search, setSearch, focusedCategories, setFocusedCategories, onAdd, onEdit, onDelete, onDeleteSelected, onImport }: {
   transactions: Transaction[];
   accounts: Account[];
   userId: string;
@@ -23,6 +23,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   onAdd: () => void;
   onEdit: (item: Transaction) => void;
   onDelete: (item: Transaction) => void;
+  onDeleteSelected: (items: Transaction[]) => Promise<boolean>;
   onImport: (items: Transaction[]) => Promise<void>;
 }) {
   const [filters, setFilters] = useState(initialFilters);
@@ -32,6 +33,9 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   const [csvMessage, setCsvMessage] = useState("");
   const [csvError, setCsvError] = useState("");
   const [importing, setImporting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionError, setSelectionError] = useState("");
+  const [removingSelected, setRemovingSelected] = useState(false);
   const filtered = useMemo(() => {
     const matches = filterTransactions(transactions, accounts, { ...filters, category: focusedCategories.length ? "" : filters.category, search });
     if (!focusedCategories.length) return matches;
@@ -39,6 +43,11 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
     return matches.filter((item) => categories.has(item.category.trim() || "Uncategorized"));
   }, [transactions, accounts, filters, search, focusedCategories]);
   const summary = transactionSummary(filtered);
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedTransactions = useMemo(() => transactions.filter((item) => selectedIdSet.has(item.id)), [transactions, selectedIdSet]);
+  const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIdSet.has(item.id));
+  const filteredIds = new Set(filtered.map((item) => item.id));
+  const hasSelectionOutsideFilter = selectedTransactions.some((item) => !filteredIds.has(item.id));
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const categories = [...new Set(transactions.map((item) => item.category).filter(Boolean))].sort();
@@ -74,6 +83,24 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
   }
 
   function clearFilters() { setFilters(initialFilters); setDatePreset("all"); setSearch(""); setFocusedCategories([]); setPage(1); }
+  function selectAllFiltered(select: boolean) {
+    const ids = new Set(filtered.map((item) => item.id));
+    setSelectedIds((current) => select ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.has(id)));
+    setSelectionError("");
+  }
+  async function removeSelected() {
+    if (!selectedTransactions.length || removingSelected) return;
+    setRemovingSelected(true);
+    setSelectionError("");
+    try {
+      const selected = new Set(selectedTransactions.map((item) => item.id));
+      if (await onDeleteSelected(selectedTransactions)) setSelectedIds((current) => current.filter((id) => !selected.has(id)));
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : "Could not remove the selected transactions.");
+    } finally {
+      setRemovingSelected(false);
+    }
+  }
   const moreFilters = (["accountType", "category", "status", "recurring", "minAmount", "maxAmount"] as const).filter((key) => filters[key] !== "").length + (datePreset === "custom" ? (["startDate", "endDate"] as const).filter((key) => filters[key] !== "").length : 0);
   const anyFilter = search.trim() !== "" || moreFilters > 0 || filters.accountId !== "" || filters.type !== "" || datePreset !== "all" || focusedCategories.length > 0;
 
@@ -118,9 +145,19 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
         {amountError && <p role="alert" className="field-error">The minimum amount must not exceed the maximum amount.</p>}
       </div>}
       <div className="filter-footer"><p aria-live="polite">Showing {filtered.length} of {transactions.length} transactions</p><button className="button secondary small" onClick={clearFilters} disabled={!anyFilter}><X size={15} aria-hidden /> Clear filters</button></div>
+      <div className="transaction-selection-bar">
+        <p aria-live="polite">{selectedTransactions.length} selected</p>
+        <div className="transaction-selection-actions">
+          <button type="button" className="button secondary small" disabled={!filtered.length || allFilteredSelected} onClick={() => selectAllFiltered(true)}>Select all</button>
+          <button type="button" className="button secondary small" disabled={!selectedTransactions.length} onClick={() => setSelectedIds([])}>Clear selection</button>
+          <button type="button" className="button destructive small" disabled={!selectedTransactions.length || removingSelected} onClick={() => void removeSelected()}><Trash2 size={15} aria-hidden /> {removingSelected ? "Removing..." : "Remove selected"}</button>
+        </div>
+      </div>
+      {hasSelectionOutsideFilter && <p className="transaction-selection-note">Some selected transactions are outside the current filters; Remove selected will remove them too.</p>}
+      {selectionError && <div role="alert" className="alert">{selectionError}</div>}
       {filtered.length ? <>
-        <div className="transaction-table-wrap"><table className="transaction-table"><caption className="sr-only">Transactions, page {currentPage} of {pageCount}</caption><thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Account</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col" className="num">Amount</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>
-          {filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((item) => <tr key={item.id}><td data-label="Date">{item.date}</td><td data-label="Description"><span>{item.description}</span>{item.recurring && <span className="badge plain transaction-recurring">Recurring</span>}</td><td data-label="Account">{item.accountId ? accountsById.get(item.accountId)?.name ?? "Unavailable" : "None"}</td><td data-label="Category">{item.category}</td><td data-label="Type">{item.type === "payment" ? "Card payment" : item.type}</td><td data-label="Amount" className={`num ${item.type === "income" ? "positive" : item.type === "expense" ? "negative" : ""}`}>{item.type === "income" ? "+" : item.type === "expense" ? "−" : ""}{currency.format(item.amount)}</td><td data-label="Status"><span className={`badge ${item.status === "posted" ? "success" : item.status === "pending" ? "warning" : ""}`}>{item.status === "posted" ? "Posted" : item.status === "pending" ? "Pending" : "Not recorded"}</span></td><td data-label="Actions"><div className="record-actions"><button onClick={() => onEdit(item)} aria-label={`Details / edit, ${item.description}`}>Details / edit</button><button className="danger-link" onClick={() => onDelete(item)} aria-label={`Delete ${item.description}`}>Delete</button></div></td></tr>)}
+        <div className="transaction-table-wrap"><table className="transaction-table"><caption className="sr-only">Transactions, page {currentPage} of {pageCount}</caption><thead><tr><th scope="col"><span className="sr-only">Select</span><input type="checkbox" aria-label="Select all filtered transactions" checked={allFilteredSelected} onChange={(event) => selectAllFiltered(event.target.checked)} /></th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Account</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col" className="num">Amount</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>
+          {filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((item) => <tr key={item.id}><td data-label="Select"><input type="checkbox" aria-label={`Select ${item.description}`} checked={selectedIdSet.has(item.id)} onChange={() => { setSelectedIds((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]); setSelectionError(""); }} /></td><td data-label="Date">{item.date}</td><td data-label="Description"><span>{item.description}</span>{item.recurring && <span className="badge plain transaction-recurring">Recurring</span>}</td><td data-label="Account">{item.accountId ? accountsById.get(item.accountId)?.name ?? "Unavailable" : "None"}</td><td data-label="Category">{item.category}</td><td data-label="Type">{item.type === "payment" ? "Card payment" : item.type}</td><td data-label="Amount" className={`num ${item.type === "income" ? "positive" : item.type === "expense" ? "negative" : ""}`}>{item.type === "income" ? "+" : item.type === "expense" ? "−" : ""}{currency.format(item.amount)}</td><td data-label="Status"><span className={`badge ${item.status === "posted" ? "success" : item.status === "pending" ? "warning" : ""}`}>{item.status === "posted" ? "Posted" : item.status === "pending" ? "Pending" : "Not recorded"}</span></td><td data-label="Actions"><div className="record-actions"><button onClick={() => onEdit(item)} aria-label={`Details / edit, ${item.description}`}>Details / edit</button><button className="danger-link" onClick={() => { setSelectedIds((current) => current.filter((id) => id !== item.id)); onDelete(item); }} aria-label={`Delete ${item.description}`}>Delete</button></div></td></tr>)}
         </tbody></table></div>
         <div className="transaction-pagination"><span>Page {currentPage} of {pageCount} · {filtered.length} transactions</span><label>Rows per page <select className="input" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label><div className="pager"><button className="button secondary small" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={16} aria-hidden /> Previous</button><button className="button secondary small" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next <ChevronRight size={16} aria-hidden /></button></div></div>
       </> : transactions.length
