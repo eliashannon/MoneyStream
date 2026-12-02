@@ -84,11 +84,9 @@ export function AuthScreen({ dark, toggleTheme, onSignIn }: { dark: boolean; tog
               {error && <div role="alert" className="alert">{error}</div>}
               <button className="button primary wide" disabled={busy}>{busy ? <><span className="button-spinner" aria-hidden="true" /> One moment...</> : <>{tab === "create" ? "Create account" : "Sign in"} <ArrowRight size={17} /></>}</button>
             </form>
-            <div className="divider"><span>or explore first</span></div>
-            <button type="button" className="button secondary wide" disabled={busy} onClick={() => enter("demo", "demo", true)}>Continue with demo account <ArrowRight size={17} /></button>
             <div className="coming-soon"><button disabled><Fingerprint size={16} /> Passkey <span>coming soon</span></button><button disabled>Social sign-in <span>coming soon</span></button></div>
           </>}
-          {tab === "forgot" && <div className="forgot-box"><div className="notice"><LockKeyhole size={18} /><div><strong>Prototype / local-only</strong><p>Passwords stay in this browser and cannot be recovered by email. You can create a new local account or use the demo account (demo / demo).</p></div></div><button className="button secondary wide" onClick={() => { setMessage("No recovery email was sent. This is a local-only prototype."); }}>Simulate recovery request</button>{message && <p role="status" className="status-message">{message}</p>}<button type="button" className="text-button back-link" onClick={() => switchTab("signin")}>← Back to sign in</button></div>}
+          {tab === "forgot" && <div className="forgot-box"><div className="notice"><LockKeyhole size={18} /><div><strong>Prototype / local-only</strong><p>Passwords stay in this browser and cannot be recovered by email. You can create a new local account.</p></div></div><button className="button secondary wide" onClick={() => { setMessage("No recovery email was sent. This is a local-only prototype."); }}>Simulate recovery request</button>{message && <p role="status" className="status-message">{message}</p>}<button type="button" className="text-button back-link" onClick={() => switchTab("signin")}>← Back to sign in</button></div>}
           <div className="auth-disclaimer"><LockKeyhole size={15} /><span>Local browser prototype. No bank connections or production security.</span></div>
         </div>
         <div className="auth-footnote">Made for a more mindful relationship with money.</div>

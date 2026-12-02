@@ -54,7 +54,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
     <form onSubmit={submit} onChange={() => setDirty(true)}>
       <div className="form-grid">
         <div className="full"><label className="field-label" htmlFor="record-name">{record.kind === "goal" ? "Goal name" : "Description"}</label><input className="input" id="record-name" name="name" required defaultValue={record.kind === "goal" ? record.value?.name : record.value?.description} /></div>
-        <div><label className="field-label" htmlFor="record-amount">{record.kind === "goal" ? "Current amount" : "Amount"}</label><input className="input" id="record-amount" name="amount" type="number" min="0" step="0.01" required defaultValue={record.kind === "goal" ? record.value?.current : record.value?.amount} /></div>
+        <div><label className="field-label" htmlFor="record-amount">{record.kind === "goal" ? "Current amount" : "Amount"}</label><input className="input" id="record-amount" name="amount" type="number" min="0" step="0.01" required defaultValue={record.kind === "goal" ? record.value?.current ?? 0 : record.value?.amount} /></div>
         {record.kind === "goal" ? <>
           <div><label className="field-label" htmlFor="record-target">Target amount</label><input className="input" id="record-target" name="second" type="number" min="0.01" step="0.01" required defaultValue={record.value?.target} /></div>
           <div className="full"><label className="field-label" htmlFor="goal-description">Description <span>optional</span></label><textarea className="input textarea" id="goal-description" name="description" defaultValue={record.value?.description} /></div>

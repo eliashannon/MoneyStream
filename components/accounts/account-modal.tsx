@@ -38,7 +38,7 @@ export function AccountModal({ account, userId, onClose, onSave }: { account?: A
     resolver: zodResolver(schema),
     defaultValues: {
       type: account?.type ?? "credit", name: account?.name ?? "", institution: account?.institution ?? "",
-      balance: account ? String(account.balance) : "", statementBalance: credit ? String(credit.statementBalance) : "",
+      balance: account ? String(account.balance) : "0", statementBalance: credit ? String(credit.statementBalance) : "0",
       minimumPayment: credit?.minimumPayment?.toString() ?? "", availableCredit: credit?.availableCredit?.toString() ?? "",
       creditLimit: credit?.creditLimit?.toString() ?? "", paymentsTowardStatement: credit?.paymentsTowardStatement?.toString() ?? "",
       closingDate: credit?.closingDate ?? "", includeInNetWorth: account?.includeInNetWorth !== false,

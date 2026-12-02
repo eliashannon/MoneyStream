@@ -1,6 +1,6 @@
 # MoneyStream
 
-A browser-only personal finance prototype. Account balances are entered manually; there are no bank connections or backend accounts. The demo account (`demo` / `demo`) contains sample data.
+A browser-only personal finance prototype. The website starts without profiles or financial records. Create a local profile, then add accounts, transactions, budgets, and goals yourself; there are no bank connections or backend accounts.
 
 ## Run
 
@@ -15,13 +15,13 @@ Open [http://localhost:3000](http://localhost:3000). Run `npm run lint` or `npm 
 
 ## Local data
 
-Accounts, transactions, budgets, goals, activity, and daily balance snapshots are stored in IndexedDB through `lib/storage.ts`; theme, session, and analytics dashboard preferences are stored in browser storage. Data is specific to the browser and origin. The Settings section exports and imports a JSON backup of the current user's accounts, transactions, budgets, and goals. Older backups without budgets remain supported. Import replaces those records; backups do not include passwords or theme settings. Settings can erase the current user's financial records or all local profiles and data. Erasing all data also removes the demo profile; create a new local profile afterward.
+Accounts, transactions, budgets, goals, activity, and daily balance snapshots are stored in IndexedDB through `lib/storage.ts`; theme, session, and analytics dashboard preferences are stored in browser storage. Data is specific to the browser and origin. Upgrading clears the old sample profile while preserving other local profiles. The Settings section exports and imports a JSON backup of the current user's accounts, transactions, budgets, and goals. Older backups without budgets remain supported. Import replaces those records; backups do not include passwords or theme settings. Settings can erase the current user's financial records or all local profiles and data; create a new local profile afterward.
 
-Transactions do not automatically change account balances. Transfers and credit-card payments are excluded from cash flow; manually entered purchases are counted as expenses. Net position uses the current balances of included accounts, not statement balances. Credit card statement payments are recorded separately from current balance.
+Posted income and expenses update their linked account balances; pending and unrecorded transactions do not. Transfers and credit-card payments are excluded from cash flow. Net position uses the current balances of included accounts, not statement balances. Credit card statement payments are recorded separately from current balance.
 
 The Transactions section filters existing records by search, account, account type, transaction type, category, status, recurrence, dates, and amount. Its summary reflects the filtered results, and the table supports sorting and pagination. Status and recurrence are manually recorded; existing transactions without a status remain marked as not recorded.
 
-The Transactions CSV export contains the filtered records and escapes spreadsheet formulas. CSV import accepts this MoneyStream format only, requires matching account IDs, and rejects duplicate transaction IDs. Imports append records atomically and do not change manually maintained account balances.
+The Transactions CSV export contains the filtered records and escapes spreadsheet formulas. CSV import accepts this MoneyStream format only, requires matching account IDs, and rejects duplicate transaction IDs. Imports append records atomically; posted income and expenses update their linked account balances.
 
 The Accounts, Budgets, and Goals sections show summaries calculated from the same local records used on the dashboard. Budgets set monthly spending limits by expense category and do not change account balances. Removing an account preserves associated transactions but removes their account link.
 Goals can include a description, category, target date and monthly contribution target, and can be marked paused. These fields are included in backups; contribution targets do not automatically move money.

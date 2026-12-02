@@ -224,40 +224,13 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   }, []);
 
   async function saveAccount(account: Account) {
-    const previous = accounts.find((item) => item.id === account.id);
-    const balanceChange = account.balance - (previous?.balance ?? 0);
-    if (session.userId === "demo" && balanceChange !== 0) {
-      await storage.saveAccountWithAdjustment(account, {
-        id: crypto.randomUUID(),
-        userId: "demo",
-        description: `${previous ? "Balance adjustment" : "Opening balance"} · ${account.name}`,
-        category: "Balance adjustment",
-        type: "transfer",
-        amount: Math.abs(balanceChange),
-        date: new Date().toLocaleDateString("en-CA"),
-        accountId: account.id,
-        notes: `Account balance changed from ${previous?.balance ?? 0} to ${account.balance}.`,
-      });
-    } else await storage.saveAccount(account);
+    await storage.saveAccount(account);
     await refresh();
     setAccountEditor(undefined);
   }
   async function saveRecord(item: Goal | Transaction) {
     if ("target" in item) {
-      const previous = goals.find((goal) => goal.id === item.id);
-      const contribution = item.current - (previous?.current ?? 0);
-      if (session.userId === "demo" && contribution !== 0) {
-        await storage.saveGoalContribution(item, {
-          id: crypto.randomUUID(),
-          userId: "demo",
-          description: `${contribution > 0 ? "Contribution" : "Contribution removal"} · ${item.name}`,
-          category: contribution > 0 ? "Savings contribution" : "Savings contribution reversal",
-          type: "transfer",
-          amount: Math.abs(contribution),
-          date: new Date().toLocaleDateString("en-CA"),
-          notes: `Goal progress changed from ${previous?.current ?? 0} to ${item.current}.`,
-        });
-      } else await storage.saveGoal(item);
+      await storage.saveGoal(item);
     }
     else await storage.saveTransaction(item);
     await refresh();
@@ -379,7 +352,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         <div className="dashboard-view" hidden={active !== "overview"}>
         <section id="overview">
           <header className="finance-intro dashboard-intro">
-            <div className="dashboard-intro-copy"><h1>Good to see you, {session.username}</h1><p>Here’s your financial picture.</p><span>Balances are manual; demo data isn’t bank-linked.</span></div>
+            <div className="dashboard-intro-copy"><h1>Good to see you, {session.username}</h1><p>Here’s your financial picture.</p><span>Balances are entered manually; there are no bank connections.</span></div>
             <div className="dashboard-intro-actions"><label className="dashboard-month"><CalendarDays size={17} aria-hidden /><span className="sr-only">Dashboard date range</span><select className="overview-range-select" aria-label="Dashboard date range" value={overviewRange} onChange={(event) => setOverviewRange(event.target.value as OverviewRange)}>{Object.entries(overviewRangeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><span className="local-pill dashboard-live"><i aria-hidden="true" /> Live data</span><button className="button primary small" onClick={() => setEditor({ kind: "transaction" })}><Plus size={16} aria-hidden /> Add transaction</button></div>
           </header>
           {loading ? <div className="finance-stats" aria-busy="true"><p className="sr-only" role="status">Loading your local data...</p>{[0, 1, 2, 3, 4].map((n) => <div className="skeleton stat-skeleton" key={n} />)}</div> : <div className="finance-stats">
