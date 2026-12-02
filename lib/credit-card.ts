@@ -48,10 +48,16 @@ export function statementBalanceAtClose(account: CreditCardAccount, transactions
   return Math.round((account.balance - transactionsAfterClose) * 100) / 100;
 }
 
+function localDate(): string {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+}
+
 export function generateCardAutopayments(
   charges: Transaction[],
   accounts: Account[],
   createId: (index: number) => string = () => crypto.randomUUID(),
+  today = localDate(),
 ): Transaction[] {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const payments: Transaction[] = [];
@@ -77,9 +83,48 @@ export function generateCardAutopayments(
       toAccountId: card.id,
       sourceTransactionId: charge.id,
       recurring: charge.recurring,
-      status: "scheduled",
+      status: date <= today ? "posted" : "scheduled",
     });
   }
 
   return payments;
+}
+
+export function matureScheduledCardPayments(transactions: Transaction[], today: string): Transaction[] {
+  if (!validDate(today)) return [];
+
+  const groups = new Map<string, Transaction[]>();
+  const mature = new Map<string, Transaction>();
+
+  for (const item of transactions) {
+    if (item.type !== "payment" || !item.transferId) continue;
+    const key = `${item.userId}\u0000${item.transferId}`;
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+
+  for (const group of groups.values()) {
+    const outgoing = group.find((item) => item.paymentSide === "outgoing");
+    const incoming = group.find((item) => item.paymentSide === "incoming");
+    if (group.length !== 2 || !outgoing || !incoming
+      || outgoing.status !== "scheduled" || incoming.status !== "scheduled"
+      || !validDate(outgoing.date) || !validDate(incoming.date)
+      || outgoing.date > today || incoming.date > today
+      || outgoing.userId !== incoming.userId
+      || outgoing.linkedTransactionId !== incoming.id || incoming.linkedTransactionId !== outgoing.id
+      || outgoing.amount !== incoming.amount || outgoing.sourceTransactionId !== incoming.sourceTransactionId
+      || outgoing.accountId !== incoming.toAccountId || outgoing.toAccountId !== incoming.accountId) continue;
+    mature.set(outgoing.id, { ...outgoing, status: "posted" });
+    mature.set(incoming.id, { ...incoming, status: "posted" });
+  }
+
+  for (const item of transactions) {
+    if (item.type === "payment" && !item.transferId && !item.paymentSide
+      && item.status === "scheduled" && validDate(item.date) && item.date <= today) {
+      mature.set(item.id, { ...item, status: "posted" });
+    }
+  }
+
+  return [...mature.values()];
 }

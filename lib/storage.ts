@@ -1,6 +1,6 @@
 import { Account, ActivityEvent, BalanceSnapshot, Budget, CategoryList, Goal, Transaction, User } from "./types";
 import { accountBalanceAfterTransactions } from "./transaction-balance";
-import { latestStatementDate, statementBalanceAtClose } from "./credit-card.ts";
+import { latestStatementDate, matureScheduledCardPayments, statementBalanceAtClose } from "./credit-card.ts";
 import { addCategoryName, DEFAULT_CATEGORIES, deleteCategoryName, renameCategoryName, uniqueCategoryNames } from "./categories";
 import { z } from "zod";
 
@@ -426,12 +426,19 @@ async function deleteTransactions(ids: string[]): Promise<void> {
   if (deletedIds.size) await changeTransactions([], [...deletedIds]);
 }
 
+async function postMaturedCardPayments(userId: string, today: string): Promise<void> {
+  const transactions = (await all<Transaction>("transactions")).filter((item) => item.userId === userId);
+  const matured = matureScheduledCardPayments(transactions, today);
+  if (matured.length) await changeTransactions(matured, []);
+}
+
 export const storage = {
   users: () => all<User>("users"),
   saveUser: (user: User) => write("users", user),
   accounts: async (userId: string) => (await all<Account>("accounts")).filter((a) => a.userId === userId),
   saveAccount: (account: Account) => write("accounts", account),
   closeStatements: async (userId: string, today = localDate()) => {
+    await postMaturedCardPayments(userId, today);
     const [accounts, transactions] = await Promise.all([storage.accounts(userId), storage.transactions(userId)]);
     for (const account of accounts) {
       if (account.type !== "credit") continue;
