@@ -4,11 +4,8 @@ import { useState } from "react";
 import { CreditCard, Landmark, PiggyBank, Plus, Search } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { currency, accountOverview, availableCredit, creditUtilization } from "@/lib/finance";
+import { accountDisplay, accountTypeLabels } from "@/lib/account-labels";
 import type { Account } from "@/lib/types";
-
-const typeLabels: Record<Account["type"], string> = {
-  credit: "Credit card", checking: "Checking", savings: "Savings", cash: "Cash", investment: "Investment", loan: "Loan", other: "Other",
-};
 
 export function AccountsWorkspace({ accounts, onAdd, onEdit, onDelete }: {
   accounts: Account[];
@@ -36,10 +33,10 @@ export function AccountsWorkspace({ accounts, onAdd, onEdit, onDelete }: {
     <p className="section-note">Net position includes all accounts selected for net position, including other assets and loans. Statement balances are not added to current card debt.</p>
     <section className="finance-panel" aria-labelledby="account-list-title">
       <div className="finance-panel-head"><h2 id="account-list-title"><Landmark size={20} aria-hidden /> All accounts</h2></div>
-      <div className="account-filters"><label>Search accounts<input className="input" type="search" placeholder="Name or institution" value={search} onChange={(event) => setSearch(event.target.value)} /></label><label>Account type<select className="input" value={type} onChange={(event) => setType(event.target.value)}><option value="">All account types</option>{Object.entries(typeLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label></div>
+      <div className="account-filters"><label>Search accounts<input className="input" type="search" placeholder="Name or institution" value={search} onChange={(event) => setSearch(event.target.value)} /></label><label>Account type<select className="input" value={type} onChange={(event) => setType(event.target.value)}><option value="">All account types</option>{Object.entries(accountTypeLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label></div>
       {visible.length ? visible.map((account) => <div className="finance-row account-workspace-row" key={account.id}>
         <span className="finance-icon" aria-hidden="true">{account.type === "credit" ? <CreditCard size={18} /> : account.type === "savings" ? <PiggyBank size={18} /> : <Landmark size={18} />}</span>
-        <div className="row-body"><strong>{account.name}</strong><small>{typeLabels[account.type]} · {account.institution}{account.includeInNetWorth === false ? " · Excluded from net position" : ""}</small>
+        <div className="row-body"><strong>{accountDisplay(account).title}</strong><small>{accountDisplay(account).subtitle}{account.includeInNetWorth === false ? " · Excluded from net position" : ""}</small>
           {account.type === "credit" && <small>Statement {currency.format(account.statementBalance)}{account.creditLimit !== undefined ? ` · Limit ${currency.format(account.creditLimit)}` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{account.dueDate ? ` · Due ${account.dueDate}` : ""}</small>}
           <div className="record-actions"><button onClick={() => onEdit(account)} aria-label={`Details / edit, ${account.name}`}>Details / edit</button><button className="danger-link" onClick={() => onDelete(account)} aria-label={`Delete ${account.name}`}>Delete</button></div>
         </div>

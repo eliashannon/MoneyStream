@@ -2,6 +2,7 @@
 
 import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronDown, Info, X } from "lucide-react";
+import { accountPickerLabel } from "@/lib/account-labels";
 import type { Account } from "@/lib/types";
 
 // ---------- Colors ----------
@@ -122,7 +123,7 @@ export function AccountChecklist({ accounts, value, onChange, legend = "Accounts
   return <fieldset className="check-list">
     <legend>{legend}</legend>
     <label className="check-row"><input type="checkbox" checked={!value.length} onChange={() => onChange([])} /> All accounts</label>
-    {accounts.map((account) => <label className="check-row" key={account.id}><input type="checkbox" checked={value.includes(account.id)} onChange={() => toggle(account.id)} /> {account.name} <span>{account.institution}</span></label>)}
+    {accounts.map((account) => <label className="check-row" key={account.id}><input type="checkbox" checked={value.includes(account.id)} onChange={() => toggle(account.id)} /> {accountPickerLabel(account)}</label>)}
   </fieldset>;
 }
 

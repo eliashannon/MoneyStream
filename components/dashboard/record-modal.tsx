@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Account, Goal, Transaction } from "@/lib/types";
+import { accountPickerLabel } from "@/lib/account-labels";
 
 type Props = {
   userId: string;
@@ -66,7 +67,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
           <div><label className="field-label" htmlFor="record-type">Type</label><select className="input" id="record-type" name="type" defaultValue={record.value?.type ?? "expense"}><option value="expense">Expense</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="payment">Credit card payment</option></select></div>
           <div><label className="field-label" htmlFor="record-category">Category</label><input className="input" id="record-category" name="category" required defaultValue={record.value?.category} /></div>
           <div><label className="field-label" htmlFor="record-date">Date</label><input className="input" id="record-date" name="date" type="date" required defaultValue={record.value?.date ?? new Date().toLocaleDateString("en-CA")} /></div>
-          <div className="full"><label className="field-label" htmlFor="record-account">Account <span>optional</span></label><select className="input" id="record-account" name="accountId" defaultValue={record.value?.accountId ?? ""}><option value="">None</option>{accounts.map((account) => <option value={account.id} key={account.id}>{account.name}</option>)}</select></div>
+          <div className="full"><label className="field-label" htmlFor="record-account">Account <span>optional</span></label><select className="input" id="record-account" name="accountId" defaultValue={record.value?.accountId ?? ""}><option value="">None</option>{accounts.map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>
           <div><label className="field-label" htmlFor="record-status">Status</label><select className="input" id="record-status" name="status" defaultValue={record.value ? record.value.status ?? "" : "posted"}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>
           <label className="check-row"><input type="checkbox" name="recurring" defaultChecked={record.value?.recurring} /> Recurring transaction</label>
           <div className="full"><label className="field-label" htmlFor="record-notes">Notes <span>optional</span></label><textarea className="input textarea" id="record-notes" name="notes" defaultValue={record.value?.notes} /></div>

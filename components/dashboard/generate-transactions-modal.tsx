@@ -5,6 +5,7 @@ import { Sparkles, X } from "lucide-react";
 import { currency } from "@/lib/finance";
 import { transactionBalanceDelta } from "@/lib/transaction-balance";
 import { generateTransactionDates, type TransactionFrequency } from "@/lib/transaction-generator";
+import { accountPickerLabel } from "@/lib/account-labels";
 import type { Account, Transaction } from "@/lib/types";
 
 type Props = {
@@ -110,7 +111,7 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
         <div><label className="field-label" htmlFor="generated-type">Type</label><select className="input" id="generated-type" value={type} onChange={(event) => setType(event.target.value as Transaction["type"])}><option value="expense">Expense</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="payment">Credit card payment</option></select></div>
         <div><label className="field-label" htmlFor="generated-category">Category</label><input className="input" id="generated-category" value={category} onChange={(event) => setCategory(event.target.value)} required /></div>
         <div><label className="field-label" htmlFor="generated-status">Status</label><select className="input" id="generated-status" value={status} onChange={(event) => setStatus(event.target.value as Transaction["status"] | "")}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>
-        <div className="full"><label className="field-label" htmlFor="generated-account">Account</label><select className="input" id="generated-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} required disabled={!accounts.length}><option value="">Choose an account</option>{accounts.map((account) => <option value={account.id} key={account.id}>{account.name}</option>)}</select></div>
+        <div className="full"><label className="field-label" htmlFor="generated-account">Account</label><select className="input" id="generated-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} required disabled={!accounts.length}><option value="">Choose an account</option>{accounts.map((account) => <option value={account.id} key={account.id}>{accountPickerLabel(account)}</option>)}</select></div>
 
         <fieldset className="generate-schedule full">
           <legend>Schedule</legend>
