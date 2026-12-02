@@ -24,7 +24,7 @@ export function AccountsWorkspace({ accounts, onAdd, onEdit, onDelete }: {
 
   return <section className="workspace" id="accounts">
     <header className="page-head">
-      <div><h1>Accounts</h1><p>Account balances are entered manually and stored locally.</p></div>
+      <div><h1>Accounts</h1><p>Balances update with posted income and expenses, and can also be adjusted manually.</p></div>
       <div className="page-actions"><button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add account</button></div>
     </header>
     <div className="metric-grid">

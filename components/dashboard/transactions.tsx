@@ -77,7 +77,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
     setCsvMessage(""); setCsvError(""); setImporting(true);
     try {
       const items = importTransactionsCsv(await file.text(), userId, accounts, transactions);
-      if (!window.confirm(`Import ${items.length} transactions? Account balances will not change.`)) return;
+      if (!window.confirm(`Import ${items.length} transactions? Posted income and expenses will update their linked account balances.`)) return;
       await onImport(items);
       setCsvMessage(`Imported ${items.length} transactions.`);
     } catch (error) {
@@ -109,7 +109,7 @@ export function Transactions({ transactions, accounts, userId, search, setSearch
 
   return <section className="workspace" id="transactions">
     <header className="page-head">
-      <div><h1>Transactions</h1><p>Account balances are maintained manually. Transfers and card payments are excluded from cash flow.</p></div>
+      <div><h1>Transactions</h1><p>Posted income and expenses update their linked account balances. Transfers and card payments are excluded from cash flow.</p></div>
       <div className="page-actions"><button className="button secondary small" onClick={exportCsv} disabled={!filtered.length}><Download size={16} aria-hidden /> Export filtered CSV</button><label className="button secondary small">{importing ? <><span className="button-spinner" aria-hidden="true" /> Importing...</> : <><Upload size={16} aria-hidden /> Import MoneyStream CSV</>}<input className="sr-only" type="file" accept=".csv,text/csv" disabled={importing} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importCsv(file); }} /></label><button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add transaction</button><button className="button secondary small generate-transactions-button" onClick={() => setShowGenerator(true)}><Sparkles size={16} aria-hidden /> Generate Transactions</button></div>
     </header>
     {csvError && <div role="alert" className="alert">{csvError}</div>}

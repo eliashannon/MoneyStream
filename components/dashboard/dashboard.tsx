@@ -287,11 +287,11 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   async function removeSelectedTransactions(items: Transaction[]): Promise<boolean> {
     if (!items.length || !window.confirm(`Remove ${items.length} selected transaction${items.length === 1 ? "" : "s"}? This cannot be undone.`)) return false;
     try {
-      for (const item of items) await storage.deleteTransaction(item.id);
+      await storage.deleteTransactions(items.map((item) => item.id));
       await refresh();
       return true;
     } catch {
-      setError("Could not remove all selected transactions. Some may already have been removed; refresh and check the transaction list.");
+      setError("Could not remove the selected transactions. Check your browser storage and try again.");
       return false;
     }
   }

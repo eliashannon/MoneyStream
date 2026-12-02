@@ -1,5 +1,6 @@
 import { demoAccounts, demoActivity, demoBudgets, demoGoals, demoSnapshots, demoTransactions, demoUser } from "./demoData";
 import { Account, ActivityEvent, BalanceSnapshot, Budget, Goal, Transaction, User } from "./types";
+import { accountBalanceAfterTransactions } from "./transaction-balance";
 import { z } from "zod";
 
 // This adapter is the browser-only boundary to replace with a backend repository later.
@@ -71,6 +72,109 @@ async function write(store: Store, value: unknown, remove = false): Promise<void
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function changeTransactions(upserts: Transaction[], deletes: string[], addOnly = false): Promise<void> {
+  const ids = [...upserts.map((item) => item.id), ...deletes];
+  if (new Set(ids).size !== ids.length) throw new Error("A transaction can only be changed once per operation.");
+
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["accounts", "transactions"], "readwrite");
+    const accounts = tx.objectStore("accounts");
+    const transactions = tx.objectStore("transactions");
+    const previousById = new Map<string, Transaction>();
+    let failure: Error | undefined;
+    let pendingTransactions = addOnly ? 0 : ids.length;
+
+    const abort = (error: Error) => {
+      failure = error;
+      tx.abort();
+    };
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(failure ?? tx.error ?? new Error("Transaction update failed."));
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("Transaction update was aborted."));
+
+    function updateBalancesAndRecords() {
+      const balanceChanges = new Map<string, { previous: Transaction[]; next: Transaction[] }>();
+      const addBalanceChange = (item: Transaction | undefined, direction: "previous" | "next") => {
+        if (!item || !item.accountId || item.status !== "posted" || item.amount === 0 || (item.type !== "income" && item.type !== "expense")) return;
+        const change = balanceChanges.get(item.accountId) ?? { previous: [], next: [] };
+        change[direction].push(item);
+        balanceChanges.set(item.accountId, change);
+      };
+
+      for (const id of ids) addBalanceChange(previousById.get(id), "previous");
+      for (const item of upserts) addBalanceChange(item, "next");
+
+      const accountIds = [...balanceChanges.keys()];
+      let pendingAccounts = accountIds.length;
+
+      const applyRecords = () => {
+        for (const id of deletes) transactions.delete(id);
+        for (const item of upserts) {
+          if (addOnly) transactions.add(item);
+          else transactions.put(item);
+        }
+      };
+
+      if (!pendingAccounts) {
+        applyRecords();
+        return;
+      }
+
+      for (const accountId of accountIds) {
+        const request = accounts.get(accountId);
+        request.onsuccess = () => {
+          if (failure) return;
+          const account = request.result as Account | undefined;
+          const changes = balanceChanges.get(accountId)!;
+          if (!account) {
+            abort(new Error(`Transaction references missing account ${accountId}.`));
+            return;
+          }
+          if ([...changes.previous, ...changes.next].some((item) => item.userId !== account.userId)) {
+            abort(new Error("Transaction and account ownership does not match."));
+            return;
+          }
+
+          const balance = accountBalanceAfterTransactions(account, changes.previous, changes.next);
+          if (balance !== account.balance) accounts.put({ ...account, balance });
+          pendingAccounts -= 1;
+          if (pendingAccounts === 0) applyRecords();
+        };
+        request.onerror = () => abort(request.error ?? new Error("Could not read the transaction account."));
+      }
+    }
+
+    if (addOnly) {
+      updateBalancesAndRecords();
+      return;
+    }
+
+    if (!pendingTransactions) {
+      updateBalancesAndRecords();
+      return;
+    }
+
+    for (const id of ids) {
+      const request = transactions.get(id);
+      request.onsuccess = () => {
+        if (failure) return;
+        const previous = request.result as Transaction | undefined;
+        const next = upserts.find((item) => item.id === id);
+        if (previous && next && previous.userId !== next.userId) {
+          abort(new Error("Transaction ownership cannot be changed."));
+          return;
+        }
+        if (previous) previousById.set(id, previous);
+        pendingTransactions -= 1;
+        if (pendingTransactions === 0) updateBalancesAndRecords();
+      };
+      request.onerror = () => abort(request.error ?? new Error("Could not read the transaction."));
+    }
   });
 }
 
@@ -205,16 +309,9 @@ export const storage = {
   activity: async (userId: string) => (await all<ActivityEvent>("activity")).filter((event) => event.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   saveActivity: (event: ActivityEvent) => write("activity", event),
   transactions: async (userId: string) => (await all<Transaction>("transactions")).filter((item) => item.userId === userId),
-  saveTransaction: (item: Transaction) => write("transactions", item),
+  saveTransaction: (item: Transaction) => changeTransactions([item], []),
   addTransactions: async (items: Transaction[]) => {
-    const db = await openDatabase();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("transactions", "readwrite");
-      for (const item of items) tx.objectStore("transactions").add(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Could not import transactions."));
-      tx.onabort = () => reject(tx.error ?? new Error("Transaction import was aborted."));
-    });
+    await changeTransactions(items, [], true);
   },
   clearDemoTransactions,
   resetDemoData,
@@ -254,7 +351,8 @@ export const storage = {
       tx.onabort = () => reject(tx.error ?? new Error("Balance restoration was aborted."));
     });
   },
-  deleteTransaction: (id: string) => write("transactions", id, true),
+  deleteTransaction: (id: string) => changeTransactions([], [id]),
+  deleteTransactions: (ids: string[]) => changeTransactions([], ids),
   goals: async (userId: string) => (await all<Goal>("goals")).filter((item) => item.userId === userId),
   saveGoal: (item: Goal) => write("goals", item),
   deleteGoal: (id: string) => write("goals", id, true),

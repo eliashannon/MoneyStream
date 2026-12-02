@@ -70,7 +70,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
           <div><label className="field-label" htmlFor="record-status">Status</label><select className="input" id="record-status" name="status" defaultValue={record.value ? record.value.status ?? "" : "posted"}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>
           <label className="check-row"><input type="checkbox" name="recurring" defaultChecked={record.value?.recurring} /> Recurring transaction</label>
           <div className="full"><label className="field-label" htmlFor="record-notes">Notes <span>optional</span></label><textarea className="input textarea" id="record-notes" name="notes" defaultValue={record.value?.notes} /></div>
-          <p className="form-note full">Transactions do not automatically change manually entered account balances.</p>
+          <p className="form-note full">Posted income and expenses update the selected account balance. Pending or unrecorded transactions do not.</p>
         </>}
       </div>
       {error && <div role="alert" className="alert">{error}</div>}

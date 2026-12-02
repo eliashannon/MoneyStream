@@ -110,7 +110,7 @@ export function GenerateTransactionsModal({ userId, accounts, onClose, onGenerat
           </div>
           {schedule.error
             ? <p role="alert" className="field-error generate-schedule-message">{schedule.error}</p>
-            : <p className="form-note generate-schedule-message" aria-live="polite">{schedule.dates.length} transaction{schedule.dates.length === 1 ? "" : "s"} will be created and marked recurring. Account balances will not change.</p>}
+            : <p className="form-note generate-schedule-message" aria-live="polite">{schedule.dates.length} transaction{schedule.dates.length === 1 ? "" : "s"} will be created and marked recurring. Posted income and expenses will update the selected account balance.</p>}
         </fieldset>
       </div>
       {!accounts.length && <div role="alert" className="alert">Add an account before generating transactions.</div>}
