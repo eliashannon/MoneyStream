@@ -10,9 +10,10 @@ type Props = {
   record: { kind: "goal"; value?: Goal } | { kind: "transaction"; value?: Transaction };
   onClose: () => void;
   onSave: (record: Goal | Transaction) => Promise<void>;
+  recurringOnly?: boolean;
 };
 
-export function RecordModal({ userId, accounts, record, onClose, onSave }: Props) {
+export function RecordModal({ userId, accounts, record, onClose, onSave, recurringOnly = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -42,7 +43,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
     const id = record.value?.id ?? crypto.randomUUID();
     const result: Goal | Transaction = record.kind === "goal"
       ? { id, userId, name, current: amount, target: second, description: String(data.get("description") ?? "").trim() || undefined, category: String(data.get("goalCategory") ?? "").trim() || undefined, targetDate: String(data.get("targetDate") ?? "") || undefined, monthlyTarget: monthlyTarget ? Number(monthlyTarget) : undefined, paused: data.get("paused") === "on" }
-      : { id, userId, description: name, amount, category: String(data.get("category") ?? "").trim(), type: data.get("type") as Transaction["type"], date: String(data.get("date")), accountId: String(data.get("accountId") || "") || undefined, notes: String(data.get("notes") ?? "").trim() || undefined, recurring: data.get("recurring") === "on", status: data.get("status") === "pending" ? "pending" : data.get("status") === "posted" ? "posted" : undefined };
+      : { id, userId, description: name, amount, category: String(data.get("category") ?? "").trim(), type: data.get("type") as Transaction["type"], date: String(data.get("date")), accountId: String(data.get("accountId") || "") || undefined, notes: String(data.get("notes") ?? "").trim() || undefined, recurring: recurringOnly || data.get("recurring") === "on", status: data.get("status") === "pending" ? "pending" : data.get("status") === "posted" ? "posted" : undefined };
     setSaving(true);
     setError("");
     try { await onSave(result); } catch { setError("Could not save this record. Check your browser storage and try again."); }
@@ -50,7 +51,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
   }
 
   return <dialog ref={dialog} className="modal" onCancel={(event) => { event.preventDefault(); requestClose(); }} aria-labelledby="record-title">
-    <div className="modal-head"><div><h2 id="record-title">{record.value ? "Edit" : "Add"} {record.kind}</h2><p className="muted">Saved locally in this browser.</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close"><X size={20} /></button></div>
+    <div className="modal-head"><div><h2 id="record-title">{record.value ? "Edit" : "Add"} {record.kind === "transaction" && recurringOnly ? "recurring transaction" : record.kind}</h2><p className="muted">Saved locally in this browser.</p></div><button type="button" className="icon-button" onClick={requestClose} aria-label="Close"><X size={20} /></button></div>
     <form onSubmit={submit} onChange={() => setDirty(true)}>
       <div className="form-grid">
         <div className="full"><label className="field-label" htmlFor="record-name">{record.kind === "goal" ? "Goal name" : "Description"}</label><input className="input" id="record-name" name="name" required defaultValue={record.kind === "goal" ? record.value?.name : record.value?.description} /></div>
@@ -68,7 +69,7 @@ export function RecordModal({ userId, accounts, record, onClose, onSave }: Props
           <div><label className="field-label" htmlFor="record-date">Date</label><input className="input" id="record-date" name="date" type="date" required defaultValue={record.value?.date ?? new Date().toLocaleDateString("en-CA")} /></div>
           <div className="full"><label className="field-label" htmlFor="record-account">Account <span>optional</span></label><select className="input" id="record-account" name="accountId" defaultValue={record.value?.accountId ?? ""}><option value="">None</option>{accounts.map((account) => <option value={account.id} key={account.id}>{account.name}</option>)}</select></div>
           <div><label className="field-label" htmlFor="record-status">Status</label><select className="input" id="record-status" name="status" defaultValue={record.value ? record.value.status ?? "" : "posted"}><option value="">Not recorded</option><option value="posted">Posted</option><option value="pending">Pending</option></select></div>
-          <label className="check-row"><input type="checkbox" name="recurring" defaultChecked={record.value?.recurring} /> Recurring transaction</label>
+          <label className="check-row"><input type="checkbox" name="recurring" defaultChecked={recurringOnly || record.value?.recurring} disabled={recurringOnly} /> Recurring transaction</label>
           <div className="full"><label className="field-label" htmlFor="record-notes">Notes <span>optional</span></label><textarea className="input textarea" id="record-notes" name="notes" defaultValue={record.value?.notes} /></div>
           <p className="form-note full">Transactions do not automatically change manually entered account balances.</p>
         </>}

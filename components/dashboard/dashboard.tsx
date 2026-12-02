@@ -16,14 +16,14 @@ import { GoalsWorkspace } from "./goals-workspace";
 import { AnalyticsWorkspace } from "@/components/analytics/analytics-workspace";
 import { clearSavedLayouts } from "@/lib/analytics-layout";
 import { ChartTooltip } from "./chart-tooltip";
-import { DemoDataControlCenter } from "./demo-data-control-center";
+import { DemoAccountManager } from "./demo-account-manager";
 import { amountChange, availableCredit, cashFlow, cashFlowByDay, cashFlowByWeek, creditUtilization, currency, netPosition, snapshotNetPositionInRange } from "@/lib/finance";
 import { categorySlots, spendingByCategory, totals } from "@/lib/analytics";
 import { getOverviewComparisonRanges, getOverviewRange, overviewRangeLabels, type OverviewRange } from "@/lib/overview-range";
 import { exportBackup, replaceFinancialData, storage } from "@/lib/storage";
 import { Account, BalanceSnapshot, Budget, Goal, Session, Transaction } from "@/lib/types";
 
-type Editor = { kind: "goal"; value?: Goal } | { kind: "transaction"; value?: Transaction };
+type Editor = { kind: "goal"; value?: Goal } | { kind: "transaction"; value?: Transaction; recurringOnly?: boolean };
 type CashFlowPeriod = 1 | 3 | 6 | 12 | "1W";
 const nav = [
   { id: "overview", label: "Dashboard", icon: Home },
@@ -424,7 +424,13 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
         <div hidden={active !== "more"}><section className="workspace more-workspace"><header className="page-head"><div><h1>More</h1><p>Transactions, budgets, goals, and settings.</p></div></header><nav className="more-links" aria-label="More destinations">{morePages.map(({ id, label, icon: Icon }) => <a className="more-link" key={id} href={`#${id}`}><span className="more-link-icon"><Icon size={20} aria-hidden /></span><span className="more-link-copy"><strong>{label}</strong><small>{moreDescriptions[id]}</small></span><ArrowRight size={18} aria-hidden /></a>)}</nav></section></div>
         <div hidden={active !== "demo-account-manager"}>
           {session.userId === "demo"
-            ? <DemoDataControlCenter transactions={transactions} />
+            ? <DemoAccountManager
+              accounts={accounts}
+              transactions={transactions}
+              onAdd={() => setEditor({ kind: "transaction", recurringOnly: true })}
+              onEdit={(transaction) => setEditor({ kind: "transaction", value: transaction, recurringOnly: true })}
+              onDelete={(transaction) => void remove("transaction", transaction.id, transaction.description)}
+            />
             : <section className="workspace"><header className="page-head"><div><h1>Demo Account Manager</h1><p>This page is only available from the demo account.</p></div></header></section>}
         </div>
         <div hidden={active !== "settings"}>
@@ -464,7 +470,7 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
     </div>
     <nav className="mobile-nav finance-mobile-nav" aria-label="Mobile navigation">{mobileNav.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={mobileActive === id ? "page" : undefined}><Icon size={20} aria-hidden />{label}</a>)}</nav>
     {accountEditor !== undefined && <AccountModal account={accountEditor ?? undefined} userId={session.userId} onClose={() => setAccountEditor(undefined)} onSave={saveAccount} />}
-    {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
+    {editor && <RecordModal record={editor} userId={session.userId} accounts={accounts} recurringOnly={editor.kind === "transaction" && editor.recurringOnly === true} onClose={() => setEditor(undefined)} onSave={saveRecord} />}
     {budgetEditor !== undefined && <BudgetModal budget={budgetEditor ?? undefined} userId={session.userId} suggestions={budgetSuggestions} existingCategories={budgets.filter((budget) => budget.id !== budgetEditor?.id).map((budget) => budget.category)} onClose={() => setBudgetEditor(undefined)} onSave={saveBudget} />}
   </div>;
 }

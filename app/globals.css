@@ -729,25 +729,9 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 .demo-manager-back:hover { color: var(--accent); }
 .demo-manager-badge { display: inline-flex; align-items: center; gap: 8px; flex: none; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font-size: var(--text-xs); font-weight: 750; letter-spacing: .06em; }
 .demo-manager-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--mint); }
-.demo-manager-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-5); }
 .demo-manager-panel { min-width: 0; padding: var(--space-5); }
-.demo-manager-panel-head { align-items: flex-start; }
-.demo-manager-panel-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-lg); }
-.demo-manager-icon, .demo-manager-record-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: var(--radius-md); background: var(--mint); }
-.demo-manager-income { color: var(--chart-income); }
-.demo-manager-expense { color: var(--danger); }
-.demo-manager-icon.demo-manager-expense { background: var(--danger-bg); }
-.demo-manager-panel-head .panel-sub { margin-top: 6px; }
-.demo-manager-total { display: grid; gap: 4px; text-align: right; }
-.demo-manager-total span { color: var(--muted); font-size: var(--text-xs); }
-.demo-manager-total strong { color: var(--text); font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
-.demo-manager-record { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: 13px 0; border-top: 1px solid var(--border); }
-.demo-manager-record-icon { width: 34px; height: 34px; background: var(--surface-alt); color: var(--muted); }
-.demo-manager-record-copy { display: grid; min-width: 0; gap: 3px; }
-.demo-manager-record-copy strong { overflow: hidden; color: var(--text); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
-.demo-manager-record-copy small { color: var(--muted); font-size: var(--text-xs); }
-.demo-manager-record > strong { font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }
-.demo-manager-footnote { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-xs); }
+.demo-manager-panel-head { align-items: center; }
+.demo-manager-panel-head h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: var(--text-md); }
 
 .workflow-tracker {
   display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(220px, 1.2fr); align-items: center; gap: var(--space-5);
@@ -1190,9 +1174,8 @@ button.viz-legend-item:disabled { cursor: default; }
 
   .settings-group, .workflow-tracker { padding: var(--space-4); }
   .demo-manager-heading { flex-direction: column; }
-  .demo-manager-sections { grid-template-columns: minmax(0, 1fr); }
   .demo-manager-panel { padding: var(--space-4); }
-  .demo-manager-panel-head { gap: var(--space-3); }
+  .demo-manager-panel-head { align-items: flex-start; flex-direction: column; gap: var(--space-3); }
   .more-workspace { gap: var(--space-3); }
   .more-links { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .more-link { min-height: 68px; padding: 10px 12px; }
