@@ -266,7 +266,7 @@ Clear legends.
 Proper axis labels.
 Consistent financial color coding.
 Responsive sizing.
-Interactive data exploration. 
+Interactive data exploration.  
 Example chart fill: 
 <linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1">
   <stop offset="0%" stop-color="#00D99A" stop-opacity="0.35"/>
