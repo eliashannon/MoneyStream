@@ -11,7 +11,7 @@
  * - Dates are local calendar days as "YYYY-MM-DD" strings, which sort correctly.
  */
 import type { Account, BalanceSnapshot, SnapshotAccount, Transaction } from "./types";
-import { cashFlowTotals, isCashFlowExpense } from "./cash-flow.ts";
+import { cashFlowTotals, isCashFlowExpense, isScheduledExpense } from "./cash-flow.ts";
 
 export type RangePreset = "7d" | "30d" | "90d" | "6m" | "12m" | "ytd" | "all" | "custom";
 export type Interval = "day" | "week" | "month" | "quarter" | "year";
@@ -129,12 +129,13 @@ export function earliestDate(transactions: Transaction[], snapshots: BalanceSnap
 
 // ---------- Cash flow ----------
 
-export interface Totals { income: number; expenses: number; net: number; count: number }
+export interface Totals { income: number; expenses: number; scheduledExpenses: number; net: number; count: number }
 
 export function totals(transactions: Transaction[], accounts: Account[] = []): Totals {
   void accounts;
-  const { income, expenses, count } = cashFlowTotals(transactions);
-  return { income: round(income), expenses: round(expenses), net: round(income - expenses), count };
+  const { income, expenses, scheduledExpenses, count } = cashFlowTotals(transactions);
+  // `expenses` includes scheduled items for reference; `net` uses posted activity only.
+  return { income: round(income), expenses: round(expenses + scheduledExpenses), scheduledExpenses: round(scheduledExpenses), net: round(income - expenses), count };
 }
 
 /** Percentage change, or null when there is nothing to compare against. */
@@ -273,7 +274,7 @@ export function spendingByCategory(transactions: Transaction[], slots: Map<strin
   const byCategory = new Map<string, { amount: number; count: number }>();
   void accounts;
   for (const item of transactions) {
-    if (!isCashFlowExpense(item)) continue;
+    if (!isCashFlowExpense(item) && !isScheduledExpense(item)) continue;
     const entry = byCategory.get(categoryOf(item)) ?? { amount: 0, count: 0 };
     entry.amount += item.type === "refund" ? -item.amount : item.amount; entry.count += 1;
     byCategory.set(categoryOf(item), entry);
