@@ -1,3 +1,5 @@
+import type { Transaction } from "./types";
+
 export type TransactionFrequency = "weekly" | "biweekly" | "monthly" | "annually";
 
 export const MAX_GENERATED_TRANSACTIONS = 1000;
@@ -63,4 +65,24 @@ export function generateTransactionDates(startDate: string, endDate: string, fre
   }
 
   return dates;
+}
+
+export function generatedPostingDate(originDate: string, frequency: TransactionFrequency): string {
+  const origin = parseDate(originDate);
+  if (frequency === "annually") {
+    const year = origin.getUTCFullYear() + 1;
+    const month = origin.getUTCMonth();
+    return formatDate(dateAt(year, month, Math.min(origin.getUTCDate(), dateAt(year, month + 1, 0).getUTCDate())));
+  }
+  const days = frequency === "weekly" ? 7 : frequency === "biweekly" ? 14 : frequency === "monthly" ? 31 : undefined;
+  if (days === undefined) throw new Error("Choose a valid transaction frequency.");
+  origin.setUTCDate(origin.getUTCDate() + days);
+  return formatDate(origin);
+}
+
+export function matureGeneratedTransactions(transactions: Transaction[], today: string): Transaction[] {
+  parseDate(today);
+  return transactions
+    .filter((item) => item.generatedOriginDate && item.type !== "payment" && item.status === "scheduled" && item.date <= today)
+    .map((item) => ({ ...item, status: "posted" }));
 }

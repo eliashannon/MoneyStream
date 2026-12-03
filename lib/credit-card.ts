@@ -85,7 +85,7 @@ export function generateCardAutopayments(
   const payments: Transaction[] = [];
 
   for (const charge of charges) {
-    if (charge.type !== "expense" || charge.status !== "posted" || !charge.accountId) continue;
+    if (charge.type !== "expense" || (charge.status !== "posted" && !(charge.generatedOriginDate && charge.status === "scheduled")) || !charge.accountId) continue;
     const card = accountsById.get(charge.accountId);
     if (card?.type !== "credit" || !card.paymentAccountId || !accountsById.has(card.paymentAccountId)) continue;
     const source = accountsById.get(card.paymentAccountId);
@@ -136,6 +136,7 @@ export function matureScheduledCardPayments(transactions: Transaction[], today: 
       || outgoing.userId !== incoming.userId
       || outgoing.linkedTransactionId !== incoming.id || incoming.linkedTransactionId !== outgoing.id
       || outgoing.amount !== incoming.amount || outgoing.sourceTransactionId !== incoming.sourceTransactionId
+      || outgoing.date !== incoming.date || outgoing.generatedOriginDate !== incoming.generatedOriginDate
       || outgoing.accountId !== incoming.toAccountId || outgoing.toAccountId !== incoming.accountId) continue;
     mature.set(outgoing.id, { ...outgoing, status: "posted" });
     mature.set(incoming.id, { ...incoming, status: "posted" });

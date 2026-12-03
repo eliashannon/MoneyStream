@@ -201,6 +201,29 @@ export function Dashboard({ session, dark, theme, setTheme, toggleTheme, onSignO
   }, [session.userId, syncSnapshots]);
 
   useEffect(() => {
+    let lastDate = new Date().toDateString();
+    let refreshing = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const checkDate = () => {
+      const now = new Date();
+      const date = now.toDateString();
+      if (date !== lastDate && !refreshing) {
+        refreshing = true;
+        void refresh().then(() => { lastDate = date; }).catch(() => {
+          setError("Scheduled transactions could not be updated. Reload the page to retry.");
+        }).finally(() => { refreshing = false; });
+      }
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      clearTimeout(timer);
+      timer = setTimeout(checkDate, tomorrow.getTime() - now.getTime() + 100);
+    };
+    const onVisibilityChange = () => { if (!document.hidden) checkDate(); };
+    checkDate();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", onVisibilityChange); };
+  }, [refresh]);
+
+  useEffect(() => {
     let active = true;
 
     async function loadWorkflowRuns() {

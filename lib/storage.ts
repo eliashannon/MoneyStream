@@ -1,6 +1,7 @@
 import { Account, ActivityEvent, BalanceSnapshot, Budget, CategoryList, Goal, Transaction, User } from "./types";
 import { accountBalanceAfterTransactions } from "./transaction-balance";
 import { currentStatement, matureScheduledCardPayments } from "./credit-card.ts";
+import { matureGeneratedTransactions } from "./transaction-generator";
 import { addCategoryName, DEFAULT_CATEGORIES, deleteCategoryName, renameCategoryName, uniqueCategoryNames } from "./categories";
 import { z } from "zod";
 
@@ -81,6 +82,7 @@ async function changeTransactions(upserts: Transaction[], deletes: string[], add
       || outgoing.linkedTransactionId !== incoming.id || incoming.linkedTransactionId !== outgoing.id
       || outgoing.userId !== incoming.userId || outgoing.amount !== incoming.amount
       || outgoing.status !== incoming.status || outgoing.sourceTransactionId !== incoming.sourceTransactionId
+      || outgoing.generatedOriginDate !== incoming.generatedOriginDate
       || outgoing.accountId !== incoming.toAccountId || outgoing.toAccountId !== incoming.accountId) {
       throw new Error(`Linked payment ${transferId} is incomplete or inconsistent.`);
     }
@@ -339,6 +341,7 @@ function linkedPaymentPair(item: Transaction, transferId: string, outgoingId: st
     date: item.date,
     recurring: item.recurring,
     status: item.status,
+    generatedOriginDate: item.generatedOriginDate,
     transferId,
     sourceTransactionId: item.sourceTransactionId,
   };
@@ -431,9 +434,9 @@ async function deleteTransactions(ids: string[]): Promise<void> {
   if (deletedIds.size) await changeTransactions([], [...deletedIds]);
 }
 
-async function postMaturedCardPayments(userId: string, today: string): Promise<void> {
+async function postMaturedTransactions(userId: string, today: string): Promise<void> {
   const transactions = (await all<Transaction>("transactions")).filter((item) => item.userId === userId);
-  const matured = matureScheduledCardPayments(transactions, today);
+  const matured = [...matureGeneratedTransactions(transactions, today), ...matureScheduledCardPayments(transactions, today)];
   if (matured.length) await changeTransactions(matured, []);
 }
 
@@ -443,7 +446,7 @@ export const storage = {
   accounts: async (userId: string) => (await all<Account>("accounts")).filter((a) => a.userId === userId),
   saveAccount: (account: Account) => write("accounts", account),
   closeStatements: async (userId: string, today = localDate()) => {
-    await postMaturedCardPayments(userId, today);
+    await postMaturedTransactions(userId, today);
     const [accounts, transactions] = await Promise.all([storage.accounts(userId), storage.transactions(userId)]);
     for (const account of accounts) {
       if (account.type !== "credit") continue;
@@ -479,7 +482,10 @@ export const storage = {
   },
   addTransactionsAndPayments: async (items: Transaction[], payments: Transaction[]) => {
     const pairs = payments.flatMap((payment) => linkedPaymentPair(payment, payment.transferId ?? crypto.randomUUID(), payment.id, crypto.randomUUID()));
-    await changeTransactions([...items, ...pairs], [], true);
+    const records = items.flatMap((item) => item.generatedOriginDate && item.type === "payment" && !item.transferId
+      ? linkedPaymentPair(item, crypto.randomUUID(), item.id, crypto.randomUUID())
+      : [item]);
+    await changeTransactions([...records, ...pairs], [], true);
   },
   deleteTransaction: (id: string) => deleteTransactions([id]),
   deleteTransactions,
@@ -680,6 +686,7 @@ const transactionSchema = z.object({
   type: z.enum(["income", "expense", "transfer", "payment", "refund"]), amount: money.nonnegative(),
   date: z.iso.date(), accountId: z.string().optional(), notes: z.string().optional(),
   recurring: z.boolean().optional(), status: z.enum(["scheduled", "pending", "posted", "failed", "canceled"]).optional(),
+  generatedOriginDate: z.iso.date().optional(),
   toAccountId: z.string().optional(), sourceTransactionId: z.string().optional(), transferId: z.string().optional(),
   linkedTransactionId: z.string().optional(), paymentSide: z.enum(["outgoing", "incoming"]).optional(),
   reconciled: z.boolean().optional(), originalType: z.enum(["income", "expense", "transfer", "payment", "refund"]).optional(),
@@ -707,13 +714,26 @@ export async function replaceFinancialData(userId: string, input: unknown) {
     ...backup.transactions.map((item) => item.category),
     ...budgets.map((item) => item.category),
   ]);
-  if (ids.size !== backup.accounts.length || new Set(backup.transactions.map((item) => item.id)).size !== backup.transactions.length || new Set(backup.goals.map((item) => item.id)).size !== backup.goals.length || new Set(budgets.map((item) => item.id)).size !== budgets.length || backup.transactions.some((item) => item.accountId && !ids.has(item.accountId))) {
+  if (ids.size !== backup.accounts.length || new Set(backup.transactions.map((item) => item.id)).size !== backup.transactions.length || new Set(backup.goals.map((item) => item.id)).size !== backup.goals.length || new Set(budgets.map((item) => item.id)).size !== budgets.length || backup.accounts.some((item) => item.type === "credit" && item.paymentAccountId && !ids.has(item.paymentAccountId)) || backup.transactions.some((item) => (item.accountId && !ids.has(item.accountId)) || (item.toAccountId && !ids.has(item.toAccountId)))) {
     throw new Error("Backup contains duplicate IDs or references a missing account.");
   }
   const accountIds = new Map(backup.accounts.map((item) => [item.id, crypto.randomUUID()]));
+  const transactionIds = new Map(backup.transactions.map((item) => [item.id, crypto.randomUUID()]));
+  const transferIds = new Map(backup.transactions.filter((item) => item.transferId).map((item) => [item.transferId!, crypto.randomUUID()]));
   const records = {
-    accounts: backup.accounts.map((item) => ({ ...item, id: accountIds.get(item.id)!, userId })),
-    transactions: backup.transactions.map((item) => ({ ...item, id: crypto.randomUUID(), userId, accountId: item.accountId ? accountIds.get(item.accountId) : undefined })),
+    accounts: backup.accounts.map((item) => item.type === "credit"
+      ? { ...item, id: accountIds.get(item.id)!, userId, paymentAccountId: item.paymentAccountId ? accountIds.get(item.paymentAccountId) : undefined }
+      : { ...item, id: accountIds.get(item.id)!, userId }),
+    transactions: backup.transactions.map((item) => ({
+      ...item, id: transactionIds.get(item.id)!, userId,
+      accountId: item.accountId ? accountIds.get(item.accountId) : undefined,
+      toAccountId: item.toAccountId ? accountIds.get(item.toAccountId) : undefined,
+      originalAccountId: item.originalAccountId ? accountIds.get(item.originalAccountId) : undefined,
+      originalToAccountId: item.originalToAccountId ? accountIds.get(item.originalToAccountId) : undefined,
+      transferId: item.transferId ? transferIds.get(item.transferId) : undefined,
+      linkedTransactionId: item.linkedTransactionId ? transactionIds.get(item.linkedTransactionId) ?? item.linkedTransactionId : undefined,
+      sourceTransactionId: item.sourceTransactionId ? transactionIds.get(item.sourceTransactionId) ?? item.sourceTransactionId : undefined,
+    })),
     goals: backup.goals.map((item) => ({ ...item, id: crypto.randomUUID(), userId })),
     budgets: budgets.map((item) => ({ ...item, id: crypto.randomUUID(), userId })),
   };

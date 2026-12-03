@@ -59,6 +59,7 @@ export interface Transaction {
   notes?: string;
   recurring?: boolean;
   status?: "scheduled" | "pending" | "posted" | "failed" | "canceled";
+  generatedOriginDate?: string;
   toAccountId?: string;
   sourceTransactionId?: string;
   transferId?: string;
