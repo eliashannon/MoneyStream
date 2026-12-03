@@ -5,6 +5,7 @@ import { CreditCard, Landmark, PiggyBank, Plus, Search } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { currency, accountOverview, availableCredit, creditUtilization } from "@/lib/finance";
 import { accountDisplay, accountTypeLabels } from "@/lib/account-labels";
+import { currentCycleBalance } from "@/lib/credit-card";
 import { suggestPaymentMatches, validateFinancialData } from "@/lib/financial-validation";
 import type { Account, Transaction } from "@/lib/types";
 
@@ -59,7 +60,7 @@ export function AccountsWorkspace({ accounts, transactions, onAdd, onEdit, onDel
       {visible.length ? visible.map((account) => <div className="finance-row account-workspace-row" key={account.id}>
         <span className="finance-icon" aria-hidden="true">{account.type === "credit" ? <CreditCard size={18} /> : account.type === "savings" ? <PiggyBank size={18} /> : <Landmark size={18} />}</span>
         <div className="row-body"><strong>{accountDisplay(account).title}</strong><small>{accountDisplay(account).subtitle}{account.includeInNetWorth === false ? " · Excluded from net position" : ""}</small>
-          {account.type === "credit" && <small>Statement {currency.format(account.statementBalance)}{account.statementDate ? ` as of ${account.statementDate}` : " · Current balance (no closing date)"}{account.creditLimit !== undefined ? ` · Limit ${currency.format(account.creditLimit)}` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{account.dueDate ? ` · Due ${account.dueDate}` : ""}</small>}
+          {account.type === "credit" && <small>Statement {currency.format(currentCycleBalance(account, transactions))}{account.creditLimit !== undefined ? ` · Limit ${currency.format(account.creditLimit)}` : ""}{availableCredit(account) !== undefined ? ` · Available ${currency.format(availableCredit(account)!)}` : ""}{creditUtilization(account) !== undefined ? ` · Utilization ${Math.round(creditUtilization(account)!)}%` : ""}{account.dueDate ? ` · Due ${account.dueDate}` : ""}</small>}
           {account.type === "credit" && <details className="account-payment-history">
             <summary>Payment history</summary>
             {transactions.filter((item) => item.type === "payment" && item.accountId === account.id && item.paymentSide === "incoming").sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((payment) => {
@@ -74,7 +75,7 @@ export function AccountsWorkspace({ accounts, transactions, onAdd, onEdit, onDel
           </details>}
           <div className="record-actions"><button onClick={() => onEdit(account)} aria-label={`Details / edit, ${account.name}`}>Details / edit</button><button className="danger-link" onClick={() => onDelete(account)} aria-label={`Delete ${account.name}`}>Delete</button></div>
         </div>
-        <strong>{currency.format(account.balance)}</strong>
+        <strong>{account.type === "credit" ? "Full balance " : ""}{currency.format(account.balance)}</strong>
       </div>) : accounts.length
         ? <EmptyState icon={Search} title="No matching accounts." action={<button className="button secondary small" onClick={() => { setSearch(""); setType(""); }}>Clear filters</button>}>Try a different name, institution or account type.</EmptyState>
         : <EmptyState icon={Landmark} title="No accounts yet" action={<button className="button primary small" onClick={onAdd}><Plus size={16} aria-hidden /> Add account</button>}>Add your checking, savings and credit card accounts to see them together.</EmptyState>}

@@ -61,6 +61,20 @@ function localDate(): string {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 }
 
+export function currentCycleBalance(account: CreditCardAccount, transactions: Transaction[], today = localDate()): number {
+  if (!validDate(today)) throw new Error("Invalid date for the current statement.");
+  const yesterday = new Date(`${today}T00:00:00.000Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const previousClose = latestStatementDate(yesterday.toISOString().slice(0, 10), account.closingDate);
+  if (!previousClose) return account.balance;
+
+  const cents = transactions.reduce((sum, item) => {
+    if (item.userId !== account.userId || item.date <= previousClose || item.date > today) return sum;
+    return sum + Math.round(transactionBalanceDelta(item, account) * 100);
+  }, 0);
+  return Math.max(0, cents) / 100;
+}
+
 export function generateCardAutopayments(
   charges: Transaction[],
   accounts: Account[],
