@@ -48,6 +48,14 @@ export function statementBalanceAtClose(account: CreditCardAccount, transactions
   return Math.round((account.balance - transactionsAfterClose) * 100) / 100;
 }
 
+export function currentStatement(account: CreditCardAccount, transactions: Transaction[], today: string): { statementDate?: string; statementBalance: number } {
+  const statementDate = latestStatementDate(today, account.closingDate);
+  return {
+    statementDate,
+    statementBalance: statementDate ? statementBalanceAtClose(account, transactions, statementDate) : account.balance,
+  };
+}
+
 function localDate(): string {
   const today = new Date();
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;

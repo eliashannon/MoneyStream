@@ -1,6 +1,6 @@
 import { Account, ActivityEvent, BalanceSnapshot, Budget, CategoryList, Goal, Transaction, User } from "./types";
 import { accountBalanceAfterTransactions } from "./transaction-balance";
-import { latestStatementDate, matureScheduledCardPayments, statementBalanceAtClose } from "./credit-card.ts";
+import { currentStatement, matureScheduledCardPayments } from "./credit-card.ts";
 import { addCategoryName, DEFAULT_CATEGORIES, deleteCategoryName, renameCategoryName, uniqueCategoryNames } from "./categories";
 import { z } from "zod";
 
@@ -447,9 +447,7 @@ export const storage = {
     const [accounts, transactions] = await Promise.all([storage.accounts(userId), storage.transactions(userId)]);
     for (const account of accounts) {
       if (account.type !== "credit") continue;
-      const statementDate = latestStatementDate(today, account.closingDate);
-      if (!statementDate) continue;
-      const statementBalance = statementBalanceAtClose(account, transactions, statementDate);
+      const { statementDate, statementBalance } = currentStatement(account, transactions, today);
       if (account.statementDate !== statementDate || account.statementBalance !== statementBalance) {
         await write("accounts", { ...account, statementDate, statementBalance });
       }
