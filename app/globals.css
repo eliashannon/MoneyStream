@@ -766,15 +766,15 @@ a.finance-stat:hover > div > svg:last-child { color: var(--accent); transform: t
 :root {
   --viz-income: #059669; --viz-expenses: #d94f68; --viz-net: #168a68;
   --viz-current: #168a68; --viz-previous: #8958c7;
-  --viz-cat-1: #059669; --viz-cat-2: #168a68; --viz-cat-3: #e28d32; --viz-cat-4: #8958c7;
-  --viz-cat-5: #d94f68; --viz-cat-6: #0891b2; --viz-cat-7: #c58219; --viz-cat-8: #607d8b;
+  --viz-cat-1: #059669; --viz-cat-2: #2563eb; --viz-cat-3: #e28d32; --viz-cat-4: #8958c7;
+  --viz-cat-5: #d94f68; --viz-cat-6: #0891b2; --viz-cat-7: #b23d91; --viz-cat-8: #607d8b;
   --viz-other: #80948a;
 }
 .dark {
   --viz-income: #00d99a; --viz-expenses: #ff7185; --viz-net: #49c9a0;
   --viz-current: #49c9a0; --viz-previous: #c19aff;
-  --viz-cat-1: #00d99a; --viz-cat-2: #49c9a0; --viz-cat-3: #f6ad55; --viz-cat-4: #c19aff;
-  --viz-cat-5: #ff7185; --viz-cat-6: #42c8d8; --viz-cat-7: #f4c266; --viz-cat-8: #a3bac7;
+  --viz-cat-1: #00d99a; --viz-cat-2: #6fa7ff; --viz-cat-3: #f6ad55; --viz-cat-4: #c19aff;
+  --viz-cat-5: #ff7185; --viz-cat-6: #42c8d8; --viz-cat-7: #f07cc5; --viz-cat-8: #a3bac7;
   --viz-other: #789087;
 }
 
